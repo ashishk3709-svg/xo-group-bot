@@ -138,6 +138,7 @@ def td_pools():
 
 
 games = {}
+last_impostor = {}
 streaks = {}
 arena_rooms = {}
 
@@ -150,6 +151,7 @@ def menu():
         [InlineKeyboardButton("🔢 2048 Duel", callback_data="select:2048")],
         [InlineKeyboardButton("🔥 Truth or Dare", callback_data="select:td")],
         [InlineKeyboardButton("🕵️ Impostor", callback_data="select:impostor")],
+        [InlineKeyboardButton("🕵️ WHO AM I?", callback_data="select:whoami")],
     ])
 
 def join_menu():
@@ -313,6 +315,102 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = q.from_user.first_name
 
 
+    if q.data.startswith("whoami:"):
+        action=q.data.split(":")
+        if not g:
+            await q.answer("Game not found.",show_alert=True)
+            return
+        if action[1]=="cat":
+            if uid != g["creator"] or g.get("type")!="whoami_setup":
+                await q.answer("Only the creator can choose.",show_alert=True)
+                return
+            category=action[2]
+            bank={
+                "cricket":[
+                    ("Virat Kohli",["I am an Indian cricketer.","I am known as the King of modern cricket.","I have scored many international centuries."],["kohli","virat"]),
+                    ("Rohit Sharma",["I am an Indian cricketer.","I am known for my big sixes.","My nickname is Hitman."],["rohit","hitman"]),
+                    ("MS Dhoni",["I am a former Indian captain.","I am famous for my calm nature.","I led India to the 2011 World Cup title."],["dhoni","msd","mahi"]),
+                    ("Sachin Tendulkar",["I am a former Indian cricketer.","Fans call me the Master Blaster.","I am known as the God of Cricket."],["sachin","tendulkar"]),
+                    ("Jasprit Bumrah",["I am an Indian cricketer.","I am known for my unusual bowling action.","I am a world-famous fast bowler."],["bumrah","jasprit"])
+                ],
+                "bollywood":[
+                    ("Shah Rukh Khan",["I am an Indian actor.","Fans call me the King of Bollywood.","I starred in Dilwale Dulhania Le Jayenge."],["srk","shahrukh","shah rukh"]),
+                    ("Salman Khan",["I am an Indian actor.","I am famous for the character Chulbul Pandey.","I host Bigg Boss."],["salman"]),
+                    ("Amitabh Bachchan",["I am a legendary Indian actor.","I am known as the Shahenshah of Bollywood.","I host Kaun Banega Crorepati."],["amitabh","big b"]),
+                    ("Deepika Padukone",["I am an Indian actress.","I made my Bollywood debut opposite Shah Rukh Khan.","I starred in Piku and Chennai Express."],["deepika"]),
+                    ("Akshay Kumar",["I am an Indian actor.","I am known for action and comedy films.","I starred in Hera Pheri."],["akshay"])
+                ],
+                "football":[
+                    ("Lionel Messi",["I am an Argentine footballer.","I won the 2022 FIFA World Cup.","I am famous for my left foot."],["messi","leo messi"]),
+                    ("Cristiano Ronaldo",["I am a Portuguese footballer.","My famous celebration is SIUUU.","I have played for Real Madrid and Manchester United."],["ronaldo","cr7","cristiano"]),
+                    ("Neymar Jr",["I am a Brazilian footballer.","I played for Barcelona and PSG.","My name is often shortened to Neymar."],["neymar"]),
+                    ("Kylian Mbappe",["I am a French footballer.","I won the 2018 FIFA World Cup.","I am known for my incredible speed."],["mbappe","kylian"]),
+                    ("Erling Haaland",["I am a Norwegian footballer.","I play as a striker.","I am known for scoring many goals for Manchester City."],["haaland","erling"])
+                ]}
+            g.update({"type":"whoami","whoami_category":category,"whoami_bank":bank[category],
+                      "whoami_players":[],"whoami_names":{},"whoami_scores":{},
+                      "whoami_round":0,"whoami_started":False})
+            await q.edit_message_text("🕵️ WHO AM I? — "+category.upper()+"\n\nJoin the game! Five rounds. Reply to the latest clue to guess.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🙋 JOIN",callback_data="whoami:join")],
+                    [InlineKeyboardButton("▶️ START",callback_data="whoami:start")]
+                ]))
+            return
+        if g.get("type")!="whoami":
+            await q.answer("This game is unavailable.",show_alert=True)
+            return
+        players=g["whoami_players"]
+        if action[1]=="join":
+            if g["whoami_started"] or uid in players:
+                await q.answer("Already joined or game started.",show_alert=True)
+                return
+            players.append(uid)
+            g["whoami_names"][uid]=name
+            g["whoami_scores"][uid]=0
+            roster="\n".join(f"{i+1}. {g['whoami_names'][x]}" for i,x in enumerate(players))
+            await q.edit_message_text("🕵️ WHO AM I? LOBBY\n\n"+roster+"\n\nFive rounds!",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🙋 JOIN",callback_data="whoami:join")],
+                    [InlineKeyboardButton("▶️ START",callback_data="whoami:start")]
+                ]))
+            return
+        if action[1]=="start":
+            if uid!=g["creator"] or g["whoami_started"] or len(players)<2:
+                await q.answer("Creator only. At least 2 players needed.",show_alert=True)
+                return
+            g["whoami_started"]=True
+            random.shuffle(g["whoami_bank"])
+            g["whoami_round"]=1
+            g["whoami_used"]=[]
+            g["whoami_guessed"]=[]
+            g["whoami_hint"]=0
+            await whoami_new_round(context,chat,g)
+            await q.edit_message_text("🕵️ WHO AM I? STARTED!\n\nRound 1 of 5. The creator controls the hints.")
+            return
+        if action[1]=="hint":
+            if uid!=g["creator"] or not g["whoami_started"]:
+                await q.answer("Only the creator can reveal hints.",show_alert=True)
+                return
+            await whoami_next_hint(context,chat,g)
+            return
+        if action[1]=="next":
+            if uid!=g["creator"] or not g.get("whoami_round_done"):
+                await q.answer("Only the creator can start the next round.",show_alert=True)
+                return
+            if g["whoami_round"]>=5:
+                board=sorted(g["whoami_scores"].items(),key=lambda x:x[1],reverse=True)
+                result="\n".join(f"{i+1}. {g['whoami_names'][u]} — {v} pts" for i,(u,v) in enumerate(board))
+                await context.bot.send_message(chat_id=chat,text="🏆 WHO AM I? FINAL LEADERBOARD\n\n"+result)
+                g["whoami_started"]=False
+                g["whoami_round_done"]=False
+                return
+            g["whoami_round"]+=1
+            g["whoami_round_done"]=False
+            g["whoami_used"].append(g["whoami_answer"])
+            await whoami_new_round(context,chat,g)
+            return
+        return
+
     if q.data == "arena:join":
         if not g or g.get("type") != "rps_arena":
             await q.answer("This Arena lobby has ended.", show_alert=True)
@@ -435,7 +533,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             g["imp_started"] = True
             g["imp_word"] = random.choice(IMPOSTOR_WORDS)
-            g["imp_impostor"] = random.choice(players)
+            previous = last_impostor.get(chat)
+            eligible = [p for p in players if p != previous] or players
+            g["imp_impostor"] = random.choice(eligible)
+            last_impostor[chat] = g["imp_impostor"]
 
             for player in players:
                 if player == g["imp_impostor"]:
@@ -651,6 +752,9 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                       "td_players":[],"td_names":{},"td_skips":{},
                       "td_started":False,"td_panel_id":q.message.message_id})
             text="🔥 TRUTH OR DARE 🔥\n\nJoin the competition!\nEach player gets 3 skips. Reply to your exact question when it's your turn."
+        elif q.data == "select:whoami":
+            g.update({"type":"whoami_setup"})
+            text="🕵️ WHO AM I?\n\nChoose a category:"
         elif q.data == "select:impostor":
             g.update({
                 "type": "impostor", "imp_players": [],
@@ -682,6 +786,12 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                  InlineKeyboardButton("3 Points", callback_data="rpspoints:3")],
                 [InlineKeyboardButton("5 Points", callback_data="rpspoints:5"),
                  InlineKeyboardButton("10 Points", callback_data="rpspoints:10")]
+            ])
+        elif g["type"] == "whoami_setup":
+            keyboard=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🏏 Cricket",callback_data="whoami:cat:cricket")],
+                [InlineKeyboardButton("🎬 Bollywood",callback_data="whoami:cat:bollywood")],
+                [InlineKeyboardButton("⚽ Football",callback_data="whoami:cat:football")]
             ])
         elif g["type"] == "number":
             keyboard = InlineKeyboardMarkup([
@@ -1303,6 +1413,32 @@ async def imp_final_vote(context, chat, g):
             reply_markup=InlineKeyboardMarkup(rows)
         )
 
+async def whoami_new_round(context,chat,g):
+    choices=[x for x in g["whoami_bank"] if x[0] not in g["whoami_used"]]
+    if not choices:
+        g["whoami_round_done"]=True
+        return
+    g["whoami_answer"],g["whoami_clues"],g["whoami_aliases"]=random.choice(choices)
+    g["whoami_hint"]=0
+    g["whoami_guessed"]=[]
+    await whoami_next_hint(context,chat,g)
+
+async def whoami_next_hint(context,chat,g):
+    if g["whoami_hint"]>=3:
+        g["whoami_round_done"]=True
+        await context.bot.send_message(chat_id=chat,
+            text=f"🔍 Answer: {g['whoami_answer']}\n\nRound {g['whoami_round']} finished.\n"
+                 f"Correct guessers: {', '.join(g['whoami_names'][u] for u in g['whoami_guessed']) or 'Nobody'}",
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("➡️ NEXT ROUND",callback_data="whoami:next")]]))
+        return
+    g["whoami_hint"]+=1
+    msg=await context.bot.send_message(chat_id=chat,
+        text=f"🕵️ WHO AM I? — ROUND {g['whoami_round']}/5\n\n"
+             f"CLUE {g['whoami_hint']}: {g['whoami_clues'][g['whoami_hint']-1]}\n\n"
+             "Reply directly to this latest clue with your guess.",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔎 NEXT HINT",callback_data="whoami:hint")]]))
+    g["whoami_clue_id"]=msg.message_id
+
 async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message
     if not msg or not msg.text or not msg.from_user:
@@ -1311,6 +1447,22 @@ async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat.id
     uid = msg.from_user.id
     g = games.get(chat)
+    if g and g.get("type")=="whoami" and g.get("whoami_started") and not g.get("whoami_round_done"):
+        if not msg.reply_to_message or msg.reply_to_message.message_id!=g.get("whoami_clue_id"):
+            return
+        if uid in g["whoami_guessed"]:
+            return
+        guess="".join(c for c in msg.text.lower() if c.isalnum())
+        answers=[g["whoami_answer"].lower()]+g["whoami_aliases"]
+        answers=["".join(c for c in x.lower() if c.isalnum()) for x in answers]
+        if guess in answers:
+            place=len(g["whoami_guessed"])
+            points=[5,3,2,1][place] if place<4 else 0
+            g["whoami_guessed"].append(uid)
+            g["whoami_scores"][uid]+=points
+            await msg.reply_text(f"✅ Correct, {g['whoami_names'].get(uid,msg.from_user.first_name)}! +{points} points.")
+        return
+
     if g and g.get("type") == "impostor":
         if g.get("imp_phase") != "hints" or uid not in g["imp_players"]:
             return
