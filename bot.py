@@ -325,28 +325,122 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await q.answer("Only the creator can choose.",show_alert=True)
                 return
             category=action[2]
-            bank={
-                "cricket":[
-                    ("Virat Kohli",["I am an Indian cricketer.","I am known as the King of modern cricket.","I have scored many international centuries."],["kohli","virat"]),
-                    ("Rohit Sharma",["I am an Indian cricketer.","I am known for my big sixes.","My nickname is Hitman."],["rohit","hitman"]),
-                    ("MS Dhoni",["I am a former Indian captain.","I am famous for my calm nature.","I led India to the 2011 World Cup title."],["dhoni","msd","mahi"]),
-                    ("Sachin Tendulkar",["I am a former Indian cricketer.","Fans call me the Master Blaster.","I am known as the God of Cricket."],["sachin","tendulkar"]),
-                    ("Jasprit Bumrah",["I am an Indian cricketer.","I am known for my unusual bowling action.","I am a world-famous fast bowler."],["bumrah","jasprit"])
+            def entry(name, clue, *aliases):
+                return (name, [clue], list(aliases))
+
+            bank = {
+                "cricket": [
+                    entry("Virat Kohli", "I once scored 183 in an ODI against Pakistan.", "kohli", "virat"),
+                    entry("Rohit Sharma", "I hold the record for the highest individual ODI score.", "rohit", "hitman"),
+                    entry("MS Dhoni", "I finished the 2011 World Cup final with a famous six.", "dhoni", "msd", "mahi"),
+                    entry("Sachin Tendulkar", "I was the first player to score 200 in an ODI.", "sachin", "tendulkar"),
+                    entry("Jasprit Bumrah", "My unusual bowling action makes me instantly recognisable.", "bumrah", "jasprit"),
+                    entry("Shikhar Dhawan", "My nickname is Gabbar and I often celebrated with a thigh-five.", "dhawan", "gabbar"),
+                    entry("Yuvraj Singh", "I hit six sixes in one over at the 2007 T20 World Cup.", "yuvraj", "yuvi"),
+                    entry("Rahul Dravid", "Fans called me The Wall because of my batting style.", "dravid", "rahul"),
+                    entry("Sourav Ganguly", "I famously waved my shirt from the Lord's balcony.", "ganguly", "dada"),
+                    entry("Virender Sehwag", "I scored two triple centuries in Test cricket.", "sehwag", "viru"),
+                    entry("Gautam Gambhir", "I was India's top scorer in the 2011 World Cup final.", "gambhir"),
+                    entry("Ravindra Jadeja", "My sword celebration is famous among cricket fans.", "jadeja", "jaddu"),
+                    entry("Ravichandran Ashwin", "I am known for clever variations and off-spin bowling.", "ashwin"),
+                    entry("Mohammed Shami", "I became known for taking wickets with reverse swing.", "shami", "mohammed shami"),
+                    entry("Mohammed Siraj", "Fans nicknamed me Miyan Magic.", "siraj", "miyan magic"),
+                    entry("Hardik Pandya", "I am an all-rounder known for powerful hitting.", "hardik"),
+                    entry("KL Rahul", "I have played international cricket in all three formats and keep wickets too.", "rahul kl", "kl"),
+                    entry("Rishabh Pant", "My fearless batting and comeback story made headlines.", "pant", "rishabh"),
+                    entry("Suryakumar Yadav", "My 360-degree shots earned me the nickname SKY.", "surya", "sky"),
+                    entry("Shubman Gill", "I scored an ODI double century against New Zealand.", "gill", "shubman"),
+                    entry("Kapil Dev", "I captained India to its first Cricket World Cup victory.", "kapil"),
+                    entry("Sunil Gavaskar", "I was the first batter to reach 10,000 Test runs.", "gavaskar", "sunil"),
+                    entry("Zaheer Khan", "I was a key Indian fast bowler in the 2011 World Cup.", "zaheer"),
+                    entry("Harbhajan Singh", "I took a Test hat-trick against Australia in 2001.", "bhajji", "harbhajan"),
+                    entry("Anil Kumble", "I took all ten wickets in a Test innings against Pakistan.", "kumble", "anil"),
+                    entry("Yuzvendra Chahal", "I am a leg-spinner who also represented India in chess at junior level.", "chahal", "yuzi"),
+                    entry("Suresh Raina", "I was the first Indian to score a century in all three international formats.", "raina"),
+                    entry("Irfan Pathan", "I took a hat-trick in the first over of a Test match.", "irfan"),
+                    entry("VVS Laxman", "My 281 at Eden Gardens became a legendary Test innings.", "laxman", "vvs"),
+                    entry("Bhuvneshwar Kumar", "I was famous for swinging the ball both ways.", "bhuvi", "bhuvneshwar"),
+                    entry("Sanju Samson", "I captained Rajasthan Royals in the IPL.", "sanju", "samson"),
+                    entry("Dinesh Karthik", "I became a well-known finisher and commentator after a long career.", "dk", "karthik"),
+                    entry("Shreyas Iyer", "I captained Kolkata Knight Riders to an IPL title.", "shreyas"),
+                    entry("Ishan Kishan", "I scored a double century in an ODI against Bangladesh.", "ishan"),
+                    entry("Ajinkya Rahane", "I captained India to a famous Test series win in Australia.", "rahane")
                 ],
-                "bollywood":[
-                    ("Shah Rukh Khan",["I am an Indian actor.","Fans call me the King of Bollywood.","I starred in Dilwale Dulhania Le Jayenge."],["srk","shahrukh","shah rukh"]),
-                    ("Salman Khan",["I am an Indian actor.","I am famous for the character Chulbul Pandey.","I host Bigg Boss."],["salman"]),
-                    ("Amitabh Bachchan",["I am a legendary Indian actor.","I am known as the Shahenshah of Bollywood.","I host Kaun Banega Crorepati."],["amitabh","big b"]),
-                    ("Deepika Padukone",["I am an Indian actress.","I made my Bollywood debut opposite Shah Rukh Khan.","I starred in Piku and Chennai Express."],["deepika"]),
-                    ("Akshay Kumar",["I am an Indian actor.","I am known for action and comedy films.","I starred in Hera Pheri."],["akshay"])
+                "bollywood": [
+                    entry("Shah Rukh Khan", "I played a memorable hockey coach in Chak De! India.", "srk", "shahrukh", "shah rukh"),
+                    entry("Salman Khan", "I played the character Chulbul Pandey.", "salman"),
+                    entry("Amitabh Bachchan", "I host the Indian version of Who Wants to Be a Millionaire?", "amitabh", "big b"),
+                    entry("Deepika Padukone", "My Bollywood debut was opposite Shah Rukh Khan in Om Shanti Om.", "deepika"),
+                    entry("Akshay Kumar", "I played Raju in the comedy film Hera Pheri.", "akshay"),
+                    entry("Aamir Khan", "I played a teacher in Taare Zameen Par and a student in 3 Idiots.", "aamir"),
+                    entry("Hrithik Roshan", "I made my debut as the lead in Kaho Naa... Pyaar Hai.", "hrithik"),
+                    entry("Ranbir Kapoor", "I played the title character in Animal and Sanju.", "ranbir"),
+                    entry("Ranveer Singh", "I played Bajirao and also appeared in Gully Boy.", "ranveer"),
+                    entry("Ajay Devgn", "I am known for my role in the Singham films.", "ajay"),
+                    entry("Saif Ali Khan", "I played Sartaj Singh in Sacred Games.", "saif"),
+                    entry("Anil Kapoor", "My famous line from Slumdog Millionaire was 'Jai Ho' related.", "anil"),
+                    entry("Jackie Shroff", "Fans often call me Jaggu Dada.", "jackie", "jaggu dada"),
+                    entry("Govinda", "My comic timing and dance made films like Coolie No. 1 popular.", "govinda"),
+                    entry("Varun Dhawan", "I starred in the Student of the Year film series.", "varun"),
+                    entry("Kartik Aaryan", "I became widely known after the monologue in Pyaar Ka Punchnama.", "kartik"),
+                    entry("Vicky Kaushal", "I played the lead role in the film Uri: The Surgical Strike.", "vicky"),
+                    entry("Ayushmann Khurrana", "I made a memorable debut in Vicky Donor.", "ayushmann"),
+                    entry("Rajkummar Rao", "I starred in the film Stree.", "rajkummar", "rajkumar"),
+                    entry("Nawazuddin Siddiqui", "I played Ganesh Gaitonde in Sacred Games.", "nawazuddin"),
+                    entry("Pankaj Tripathi", "I played Kaleen Bhaiya in Mirzapur.", "pankaj"),
+                    entry("Irrfan Khan", "I acted in The Lunchbox and Life of Pi.", "irrfan"),
+                    entry("R Madhavan", "I played Farhan in 3 Idiots.", "madhavan"),
+                    entry("John Abraham", "I played the role of a spy in the film Pathaan.", "john"),
+                    entry("Kareena Kapoor", "I played Geet in Jab We Met.", "kareena", "bebo"),
+                    entry("Priyanka Chopra", "I played an Olympic boxer in Mary Kom.", "priyanka"),
+                    entry("Alia Bhatt", "I played the lead in Gangubai Kathiawadi.", "alia"),
+                    entry("Katrina Kaif", "I starred in the Tiger film series.", "katrina"),
+                    entry("Kajol", "I played Anjali in Kuch Kuch Hota Hai.", "kajol"),
+                    entry("Rani Mukerji", "I played a teacher in Hichki and a cop in Mardaani.", "rani"),
+                    entry("Madhuri Dixit", "My dance to the song Dhak Dhak became iconic.", "madhuri"),
+                    entry("Aishwarya Rai", "I won Miss World in 1994.", "aishwarya"),
+                    entry("Anushka Sharma", "My debut film was Rab Ne Bana Di Jodi.", "anushka"),
+                    entry("Kiara Advani", "I played Preeti in Kabir Singh.", "kiara"),
+                    entry("Kriti Sanon", "I made my film debut with Heropanti.", "kriti")
                 ],
-                "football":[
-                    ("Lionel Messi",["I am an Argentine footballer.","I won the 2022 FIFA World Cup.","I am famous for my left foot."],["messi","leo messi"]),
-                    ("Cristiano Ronaldo",["I am a Portuguese footballer.","My famous celebration is SIUUU.","I have played for Real Madrid and Manchester United."],["ronaldo","cr7","cristiano"]),
-                    ("Neymar Jr",["I am a Brazilian footballer.","I played for Barcelona and PSG.","My name is often shortened to Neymar."],["neymar"]),
-                    ("Kylian Mbappe",["I am a French footballer.","I won the 2018 FIFA World Cup.","I am known for my incredible speed."],["mbappe","kylian"]),
-                    ("Erling Haaland",["I am a Norwegian footballer.","I play as a striker.","I am known for scoring many goals for Manchester City."],["haaland","erling"])
-                ]}
+                "football": [
+                    entry("Lionel Messi", "I won the 2022 FIFA World Cup with Argentina.", "messi", "leo messi"),
+                    entry("Cristiano Ronaldo", "My famous goal celebration includes the word SIUUU.", "ronaldo", "cr7", "cristiano"),
+                    entry("Neymar Jr", "I formed a famous attacking trio at Barcelona with Messi and Suarez.", "neymar"),
+                    entry("Kylian Mbappe", "I scored a hat-trick in the 2022 World Cup final.", "mbappe", "kylian"),
+                    entry("Erling Haaland", "I broke scoring records after joining Manchester City.", "haaland", "erling"),
+                    entry("Pele", "I won three FIFA World Cups with Brazil.", "pele"),
+                    entry("Diego Maradona", "My famous 1986 goal was called the Hand of God.", "maradona"),
+                    entry("Zinedine Zidane", "I scored twice in the 1998 World Cup final.", "zidane"),
+                    entry("Ronaldinho", "My joyful style and tricks made me a Barcelona legend.", "ronaldinho"),
+                    entry("David Beckham", "I was famous for free kicks and played for Manchester United.", "beckham"),
+                    entry("Wayne Rooney", "I became Manchester United's all-time leading scorer.", "rooney"),
+                    entry("Andres Iniesta", "I scored Spain's winning goal in the 2010 World Cup final.", "iniesta"),
+                    entry("Xavi", "I was the midfield maestro of Barcelona and Spain.", "xavi"),
+                    entry("Luis Suarez", "I played alongside Messi and Neymar at Barcelona.", "suarez"),
+                    entry("Karim Benzema", "I won the Ballon d'Or in 2022.", "benzema"),
+                    entry("Luka Modric", "I led Croatia to the 2018 World Cup final and won the Ballon d'Or.", "modric"),
+                    entry("Mohamed Salah", "Liverpool fans call me the Egyptian King.", "salah", "mo salah"),
+                    entry("Sadio Mane", "I was part of Liverpool's famous attacking trio with Salah and Firmino.", "mane"),
+                    entry("Kevin De Bruyne", "My passing vision made me a Manchester City star.", "de bruyne", "kdb"),
+                    entry("Robert Lewandowski", "I scored five goals in nine minutes for Bayern Munich.", "lewandowski"),
+                    entry("Harry Kane", "I became England's all-time leading men's goalscorer.", "kane"),
+                    entry("Son Heung-min", "I became the first Asian player to win the Premier League Golden Boot.", "son", "heung min"),
+                    entry("Vinicius Junior", "I scored in the 2022 Champions League final for Real Madrid.", "vinicius", "vini jr"),
+                    entry("Jude Bellingham", "I became a major Real Madrid star after playing for Dortmund.", "bellingham", "jude"),
+                    entry("Antoine Griezmann", "I helped France win the 2018 FIFA World Cup.", "griezmann"),
+                    entry("Kaka", "I won the Ballon d'Or in 2007.", "kaka"),
+                    entry("Ronaldo Nazario", "Fans called me O Fenomeno.", "ronaldo nazario", "r9", "fenomeno"),
+                    entry("Thierry Henry", "I became an Arsenal legend and was known for my pace.", "henry", "thierry"),
+                    entry("Gianluigi Buffon", "I was Italy's goalkeeper when they won the 2006 World Cup.", "buffon"),
+                    entry("Manuel Neuer", "I helped redefine the sweeper-keeper role in football.", "neuer"),
+                    entry("Sergio Ramos", "I scored a famous late equaliser in the 2014 Champions League final.", "ramos"),
+                    entry("Steven Gerrard", "I captained Liverpool during the famous Istanbul comeback.", "gerrard"),
+                    entry("Frank Lampard", "I became Chelsea's all-time leading goalscorer.", "lampard"),
+                    entry("Didier Drogba", "I scored the decisive penalty in Chelsea's 2012 Champions League final.", "drogba"),
+                    entry("Virgil van Dijk", "I became a key defensive leader at Liverpool.", "van dijk", "vvd")
+                ]
+            }
             g.update({"type":"whoami","whoami_category":category,"whoami_bank":bank[category],
                       "whoami_players":[],"whoami_names":{},"whoami_scores":{},
                       "whoami_round":0,"whoami_started":False})
@@ -1413,31 +1507,40 @@ async def imp_final_vote(context, chat, g):
             reply_markup=InlineKeyboardMarkup(rows)
         )
 
-async def whoami_new_round(context,chat,g):
-    choices=[x for x in g["whoami_bank"] if x[0] not in g["whoami_used"]]
+async def whoami_new_round(context, chat, g):
+    choices = [x for x in g["whoami_bank"] if x[0] not in g["whoami_used"]]
     if not choices:
-        g["whoami_round_done"]=True
+        board = sorted(g["whoami_scores"].items(), key=lambda x: x[1], reverse=True)
+        result = "\\n".join(
+            f"{i+1}. {g['whoami_names'][u]} — {v} pts"
+            for i, (u, v) in enumerate(board)
+        ) or "No scores yet."
+        g["whoami_started"] = False
+        g["whoami_round_done"] = True
+        await context.bot.send_message(
+            chat_id=chat,
+            text="🏆 WHO AM I? — GAME OVER!\\n\\n" + result
+        )
         return
-    g["whoami_answer"],g["whoami_clues"],g["whoami_aliases"]=random.choice(choices)
-    g["whoami_hint"]=0
-    g["whoami_guessed"]=[]
-    await whoami_next_hint(context,chat,g)
 
-async def whoami_next_hint(context,chat,g):
-    if g["whoami_hint"]>=3:
-        g["whoami_round_done"]=True
-        await context.bot.send_message(chat_id=chat,
-            text=f"🔍 Answer: {g['whoami_answer']}\n\nRound {g['whoami_round']} finished.\n"
-                 f"Correct guessers: {', '.join(g['whoami_names'][u] for u in g['whoami_guessed']) or 'Nobody'}",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("➡️ NEXT ROUND",callback_data="whoami:next")]]))
-        return
-    g["whoami_hint"]+=1
-    msg=await context.bot.send_message(chat_id=chat,
-        text=f"🕵️ WHO AM I? — ROUND {g['whoami_round']}/5\n\n"
-             f"CLUE {g['whoami_hint']}: {g['whoami_clues'][g['whoami_hint']-1]}\n\n"
-             "Reply directly to this latest clue with your guess.",
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔎 NEXT HINT",callback_data="whoami:hint")]]))
-    g["whoami_clue_id"]=msg.message_id
+    g["whoami_answer"], g["whoami_clues"], g["whoami_aliases"] = random.choice(choices)
+    g["whoami_used"].append(g["whoami_answer"])
+    g["whoami_guessed"] = []
+    g["whoami_round_done"] = False
+
+    clue = g["whoami_clues"][0]
+    msg = await context.bot.send_message(
+        chat_id=chat,
+        text=f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/40\\n\\n"
+             f"🔍 {clue}\\n\\n"
+             "Everyone can guess freely! First correct answer wins 1 point."
+    )
+    g["whoami_clue_id"] = msg.message_id
+
+
+async def whoami_next_hint(context, chat, g):
+    return
+
 
 async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message
@@ -1448,19 +1551,19 @@ async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = msg.from_user.id
     g = games.get(chat)
     if g and g.get("type")=="whoami" and g.get("whoami_started") and not g.get("whoami_round_done"):
-        if not msg.reply_to_message or msg.reply_to_message.message_id!=g.get("whoami_clue_id"):
-            return
-        if uid in g["whoami_guessed"]:
-            return
-        guess="".join(c for c in msg.text.lower() if c.isalnum())
-        answers=[g["whoami_answer"].lower()]+g["whoami_aliases"]
-        answers=["".join(c for c in x.lower() if c.isalnum()) for x in answers]
+        guess = "".join(c for c in msg.text.lower() if c.isalnum())
+        answers = [g["whoami_answer"].lower()] + g["whoami_aliases"]
+        answers = ["".join(c for c in x.lower() if c.isalnum()) for x in answers]
         if guess in answers:
-            place=len(g["whoami_guessed"])
-            points=[5,3,2,1][place] if place<4 else 0
-            g["whoami_guessed"].append(uid)
-            g["whoami_scores"][uid]+=points
-            await msg.reply_text(f"✅ Correct, {g['whoami_names'].get(uid,msg.from_user.first_name)}! +{points} points.")
+            g["whoami_scores"][uid] = g["whoami_scores"].get(uid, 0) + 1
+            winner = g["whoami_names"].get(uid, msg.from_user.first_name)
+            await msg.reply_text(
+                f"✅ Correct! {winner} gets 1 point.\\n"
+                f"🎯 Answer: {g['whoami_answer']}\\n"
+                "➡️ Next question coming up!"
+            )
+            g["whoami_round"] += 1
+            await whoami_new_round(context, chat, g)
         return
 
     if g and g.get("type") == "impostor":
