@@ -701,10 +701,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text = "❌⭕ TIC-TAC-TOE\n\nA new match is open!\nPress JOIN GAME."
         elif q.data == "select:rps":
             g.update({
-                "type": "rps_setup", "p1": None, "p2": None,
-                "choices": {}, "names": {}
+                "type": "rps_mode_setup", "mode": None,
+                "players": [], "choices": {}, "scores": {}, "names": {}
             })
-            text = "✊ ROCK PAPER SCISSORS\n\nChoose points to win:"
+            text = "✊ ROCK PAPER SCISSORS\n\nChoose match mode:"
         elif q.data == "select:rps_arena":
             g.update({
                 "type": "rps_arena", "p1": None, "p2": None,
@@ -751,12 +751,17 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "turn": None, "secret": None, "names": {}
             })
             text = "🔢 NUMBER GUESSING BATTLE\n\nJoin the game and guess the secret number from 1 to 10!"
-        if g["type"] == "rps_setup":
+        if g["type"] == "rps_mode_setup":
             keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton("1 Point", callback_data="rpspoints:1"),
-                 InlineKeyboardButton("3 Points", callback_data="rpspoints:3")],
+                [InlineKeyboardButton("👥 2 PLAYERS", callback_data="rpsmode:2")],
+                [InlineKeyboardButton("👥 3 PLAYERS", callback_data="rpsmode:3")]
+            ])
+        elif g["type"] == "rps_target_setup":
+            keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("5 Points", callback_data="rpspoints:5"),
-                 InlineKeyboardButton("10 Points", callback_data="rpspoints:10")]
+                 InlineKeyboardButton("10 Points", callback_data="rpspoints:10")],
+                [InlineKeyboardButton("15 Points", callback_data="rpspoints:15"),
+                 InlineKeyboardButton("20 Points", callback_data="rpspoints:20")]
             ])
         elif g["type"] == "whoami_setup":
             keyboard=InlineKeyboardMarkup([
@@ -808,14 +813,39 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text(text, reply_markup=keyboard)
         return
 
+    if q.data.startswith("rpsmode:"):
+        if not g or g.get("type") != "rps_mode_setup" or uid != g["creator"]:
+            await q.answer("Only the host can choose the mode.", show_alert=True)
+            return
+        g["mode"] = int(q.data.split(":")[1])
+        g["type"] = "rps_target_setup"
+        await q.edit_message_text(
+            f"✊ ROCK PAPER SCISSORS\\n\\n"
+            f"Mode: {g['mode']} Players\\n"
+            "Choose the winning target:",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("5 Points", callback_data="rpspoints:5"),
+                 InlineKeyboardButton("10 Points", callback_data="rpspoints:10")],
+                [InlineKeyboardButton("15 Points", callback_data="rpspoints:15"),
+                 InlineKeyboardButton("20 Points", callback_data="rpspoints:20")]
+            ])
+        )
+        return
+
     if q.data.startswith("rpspoints:"):
-        if not g or g.get("type") != "rps_setup" or uid != g["creator"]:
-            await q.answer("Only the match creator can choose points.", show_alert=True)
+        if not g or g.get("type") != "rps_target_setup" or uid != g["creator"]:
+            await q.answer("Only the host can choose the target.", show_alert=True)
             return
         g["target"] = int(q.data.split(":")[1])
         g["type"] = "rps"
+        g["players"] = []
+        g["choices"] = {}
+        g["scores"] = {}
         await q.edit_message_text(
-            f"✊ ROCK PAPER SCISSORS\n\nFirst to {g['target']} point(s) wins!\n\nWaiting for two players...",
+            f"✊ ROCK PAPER SCISSORS\\n\\n"
+            f"Mode: {g['mode']} Players\\n"
+            f"Target: {g['target']} points\\n\\n"
+            "Waiting for players...",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🎮 JOIN GAME", callback_data="rpsjoin")]
             ])
@@ -826,27 +856,39 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not g or g.get("type") != "rps":
             await q.answer("No Rock Paper Scissors lobby.", show_alert=True)
             return
-        if g["p1"] is None:
-            g["p1"] = uid
-            g["names"][uid] = name
-            await q.edit_message_text(
-                f"✊ ROCK PAPER SCISSORS\n\n{name} joined!\nWaiting for Player 2...",
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🎮 JOIN GAME", callback_data="rpsjoin")]])
-            )
+        if uid in g["players"]:
+            await q.answer("You already joined!", show_alert=True)
             return
-        if g["p1"] == uid:
-            await q.answer("Waiting for another player!", show_alert=True)
-            return
-        if g["p2"] is not None:
+        if len(g["players"]) >= g["mode"]:
             await q.answer("Match is full!", show_alert=True)
             return
 
-        g["p2"] = uid
+        g["players"].append(uid)
         g["names"][uid] = name
+        g["scores"][uid] = 0
+
+        if len(g["players"]) < g["mode"]:
+            roster = "\\n".join(
+                f"👤 {g['names'][u]}" for u in g["players"]
+            )
+            await q.edit_message_text(
+                f"✊ ROCK PAPER SCISSORS\\n\\n"
+                f"Mode: {g['mode']} Players | Target: {g['target']}\\n\\n"
+                f"{roster}\\n\\n"
+                f"Waiting for {g['mode'] - len(g['players'])} more player(s)...",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🎮 JOIN GAME", callback_data="rpsjoin")]
+                ])
+            )
+            return
+
+        roster = "\\n".join(
+            f"👤 {g['names'][u]}" for u in g["players"]
+        )
         await q.edit_message_text(
-            f"✊ ROCK PAPER SCISSORS MATCH STARTED!\n\n"
-            f"👤 {g['names'][g['p1']]}\n👤 {name}\n\n"
-            "Both players: choose secretly!",
+            f"✊ ROCK PAPER SCISSORS MATCH STARTED!\\n\\n"
+            f"Mode: {g['mode']} Players | Target: {g['target']}\\n\\n"
+            f"{roster}\\n\\nEveryone choose secretly!",
             reply_markup=rps_menu()
         )
         return
@@ -855,7 +897,8 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not g or g.get("type") != "rps":
             await q.answer("Match ended!", show_alert=True)
             return
-        if uid not in (g["p1"], g["p2"]):
+        players = g["players"]
+        if uid not in players:
             await q.answer("You are not playing in this match!", show_alert=True)
             return
         if uid in g["choices"]:
@@ -863,61 +906,90 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         choice = q.data.split(":")[1]
+        if choice not in ("rock", "paper", "scissors"):
+            await q.answer("Invalid choice!", show_alert=True)
+            return
         g["choices"][uid] = choice
 
-        if len(g["choices"]) == 1:
+        if len(g["choices"]) < len(players):
             return
 
-        a, b = g["p1"], g["p2"]
-        ca, cb = g["choices"][a], g["choices"][b]
-        labels = {"rock": "✊ Rock", "paper": "✋ Paper", "scissors": "✌️ Scissors"}
+        labels = {
+            "rock": "✊ Rock",
+            "paper": "✋ Paper",
+            "scissors": "✌️ Scissors"
+        }
+        beats = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
 
-        if ca == cb:
+        round_points = {u: 0 for u in players}
+        for i, a in enumerate(players):
+            for b in players[i + 1:]:
+                ca, cb = g["choices"][a], g["choices"][b]
+                if ca == cb:
+                    continue
+                if beats[ca] == cb:
+                    round_points[a] += 1
+                else:
+                    round_points[b] += 1
+
+        for u in players:
+            g["scores"][u] += round_points[u]
+
+        winners = [u for u in players if round_points[u] > 0]
+        if not winners:
             result = "🤝 ROUND DRAW! No points awarded."
         else:
-            wins = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
-            winner = a if wins[ca] == cb else b
-            loser = b if winner == a else a
-            g.setdefault("scores", {a: 0, b: 0})
-            g["scores"][winner] += 1
-            result = f"🏆 {g['names'][winner]} wins this round!"
+            result = "🏆 ROUND POINTS:\\n" + "\\n".join(
+                f"{g['names'][u]}: +{round_points[u]}"
+                for u in players
+            )
 
-        score = g.setdefault("scores", {a: 0, b: 0})
-        scoreboard = (
-            f"📊 SCORE\n{g['names'][a]}: {score[a]} - "
-            f"{g['names'][b]}: {score[b]}\n"
+        scoreboard = "\\n".join(
+            f"{g['names'][u]}: {g['scores'][u]}" for u in players
+        )
+        reached = [u for u in players if g["scores"][u] >= g["target"]]
+
+        choices_text = "\\n".join(
+            f"👤 {g['names'][u]}: {labels[g['choices'][u]]}"
+            for u in players
         )
 
-        if score[a] >= g["target"] or score[b] >= g["target"]:
-            match_winner = a if score[a] >= g["target"] else b
-            match_loser = b if match_winner == a else a
-            streaks[match_winner] = streaks.get(match_winner, 0) + 1
-            streaks[match_loser] = 0
-            result += (
-                f"\n\n🏆 MATCH WINNER: {g['names'][match_winner]}!"
-                f"\n🔥 Winning streak: {streaks[match_winner]}"
-                f"\n💔 {g['names'][match_loser]} streak: 0"
-            )
+        if reached:
+            highest = max(g["scores"][u] for u in reached)
+            match_winners = [u for u in reached if g["scores"][u] == highest]
+
+            if len(match_winners) == 1:
+                winner = match_winners[0]
+                streaks[winner] = streaks.get(winner, 0) + 1
+                for u in players:
+                    if u != winner:
+                        streaks[u] = 0
+                final = (
+                    f"\\n\\n🏆 MATCH WINNER: {g['names'][winner]}!"
+                    f"\\n🔥 Winning streak: {streaks[winner]}"
+                )
+            else:
+                for u in players:
+                    streaks[u] = 0
+                final = "\\n\\n🤝 MATCH DRAW! Multiple players reached the target with the same score."
+
             games.pop(chat, None)
             await q.edit_message_text(
-                f"✊ ROCK PAPER SCISSORS - FINAL RESULT\n\n"
-                f"👤 {g['names'][a]}: {labels[ca]}\n"
-                f"👤 {g['names'][b]}: {labels[cb]}\n\n"
-                f"{result}\n{scoreboard}\nPlay again with /ayoo"
+                f"✊ ROCK PAPER SCISSORS - FINAL RESULT\\n\\n"
+                f"{choices_text}\\n\\n{result}\\n\\n"
+                f"📊 FINAL SCORE\\n{scoreboard}{final}\\n\\n"
+                "Play again with /ayoo"
             )
             return
 
         g["choices"] = {}
         await q.edit_message_text(
-            f"✊ ROCK PAPER SCISSORS - ROUND RESULT\n\n"
-            f"👤 {g['names'][a]}: {labels[ca]}\n"
-            f"👤 {g['names'][b]}: {labels[cb]}\n\n"
-            f"{result}\n{scoreboard}\nNext round: choose!",
+            f"✊ ROCK PAPER SCISSORS - ROUND RESULT\\n\\n"
+            f"{choices_text}\\n\\n{result}\\n\\n"
+            f"📊 SCORE\\n{scoreboard}\\n\\nNext round: choose!",
             reply_markup=rps_menu()
         )
         return
-
-
 
     if q.data == "ludojoin":
         if not g or g.get("type") != "ludo":
