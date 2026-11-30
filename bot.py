@@ -715,7 +715,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     chat,
                     "🕵️ IMPOSTOR — FINAL RESULT\n\n"
                     f"Secret word: {g['imp_word']}\n\n{result}\n\n"
-                    "Start another game with /play."
+                    "Start another game with /ayoo."
                 )
             return
         return
@@ -1026,7 +1026,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"✊ ROCK PAPER SCISSORS - FINAL RESULT\n\n"
                 f"👤 {g['names'][a]}: {labels[ca]}\n"
                 f"👤 {g['names'][b]}: {labels[cb]}\n\n"
-                f"{result}\n{scoreboard}\nPlay again with /play"
+                f"{result}\n{scoreboard}\nPlay again with /ayoo"
             )
             return
 
@@ -1357,7 +1357,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 f"🏆 Winner: {g['names'][winner]}!\n"
                 f"🔥 Winning streak: {streaks[winner]}\n"
                 f"💔 {g['names'][loser]} streak: 0\n\n"
-                f"Play again with /play"
+                f"Play again with /ayoo"
             )
             return
 
@@ -1439,7 +1439,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
             games.pop(chat, None)
             await q.edit_message_text(
-                f"🎮 XO MATCH FINISHED\n\n{result}\n\nStart another match with /play"
+                f"🎮 XO MATCH FINISHED\n\n{result}\n\nStart another match with /ayoo"
             )
             return
 
@@ -1645,11 +1645,11 @@ async def end_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     games.pop(chat.id, None)
-    await update.message.reply_text("🛑 MATCH ENDED!\n\nA new match can be started with /play.")
+    await update.message.reply_text("🛑 MATCH ENDED!\n\nA new match can be started with /ayoo.")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "🎮 XO GAME ARENA\n\nAdd me to a group and use /play to choose a game!"
+        "🎮 XO GAME ARENA\n\nAdd me to a group and use /ayoo to choose a game!"
     )
 
 
@@ -1877,7 +1877,7 @@ def main():
         raise RuntimeError("XO_TOKEN is missing!")
     app = Application.builder().token(token).post_init(start_webserver).post_shutdown(stop_webserver).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("play", play))
+    app.add_handler(CommandHandler("ayoo", play))
     app.add_handler(CommandHandler("end", end_game))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, td_reply))
     app.add_handler(CallbackQueryHandler(buttons))
