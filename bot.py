@@ -21,16 +21,22 @@ arena_rooms = {}
 
 def menu():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("❌⭕ Tic-Tac-Toe", callback_data="select:ttt")],
-        [InlineKeyboardButton("✊ Rock Paper Scissors", callback_data="select:rps")],
-        [InlineKeyboardButton("🔢 Number Guessing Battle", callback_data="select:num")],
-        [InlineKeyboardButton("💣 Minesweeper", callback_data="select:mine")],
-        [InlineKeyboardButton("🔢 2048 Puzzle", callback_data="select:2048")],
-        [InlineKeyboardButton("🔥 Truth or Dare", callback_data="select:td")],
-        [InlineKeyboardButton("🕵️ Impostor", callback_data="select:impostor")],
-        [InlineKeyboardButton("🕵️ WHO AM I?", callback_data="select:whoami")],
-        [InlineKeyboardButton("🚢 Battleship", callback_data="select:battleship")],
+        [InlineKeyboardButton("🎮 SINGLE PLAYER", callback_data="select:single_menu")],
+        [InlineKeyboardButton("👥 MULTIPLAYER", callback_data="select:multi_menu")],
     ])
+
+def category_menu(single):
+    items = (
+        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048")]
+        if single else
+        [("❌⭕ Tic-Tac-Toe","ttt"),("✊ Rock Paper Scissors","rps"),
+         ("🔢 Number Guessing Battle","num"),("🔥 Truth or Dare","td"),
+         ("🕵️ Impostor","impostor"),("🕵️ WHO AM I?","whoami"),
+         ("🚢 Battleship","battleship")]
+    )
+    rows=[[InlineKeyboardButton(label,callback_data=f"select:{key}")] for label,key in items]
+    rows.append([InlineKeyboardButton("⬅️ BACK",callback_data="select:main_menu")])
+    return InlineKeyboardMarkup(rows)
 
 def join_menu():
     return InlineKeyboardMarkup([
@@ -943,6 +949,15 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if q.data.startswith("select:"):
+        if q.data == "select:single_menu":
+            await q.edit_message_text("🎮 SINGLE PLAYER\\n\\nChoose a game:",reply_markup=category_menu(True))
+            return
+        if q.data == "select:multi_menu":
+            await q.edit_message_text("👥 MULTIPLAYER\\n\\nChoose a game:",reply_markup=category_menu(False))
+            return
+        if q.data == "select:main_menu":
+            await q.edit_message_text("🎮 XO GAME MENU\\n\\nChoose a category:",reply_markup=menu())
+            return
         if not g or uid != g["creator"] or g.get("type"):
             await q.answer("This game selection is unavailable.", show_alert=True)
             return
