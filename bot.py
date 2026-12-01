@@ -184,85 +184,73 @@ async def show_ludo(q, g, caption, keyboard=None):
         g["message"] = sent.message_id
 
 
-def battleship_fleet():
-    """Create a private 10x10 fleet: ship lengths 5, 4, 3, 3, 2."""
-    occupied = set()
-    ships = []
-    for length in (5, 4, 3, 3, 2):
-        while True:
-            horizontal = random.choice((True, False))
-            row = random.randrange(10) if horizontal else random.randrange(11 - length)
-            col = random.randrange(11 - length) if horizontal else random.randrange(10)
-            cells = {
-                (row * 10 + col + offset) if horizontal
-                else ((row + offset) * 10 + col)
-                for offset in range(length)
-            }
-            if not cells & occupied:
-                ships.append(cells)
-                occupied.update(cells)
-                break
-    return ships
-
+BS_SIZE = 6
+BS_FLEET = (3, 2, 2)
 
 def battleship_private_board(g, uid):
-    board = g["bs_boards"][uid]
-    rows = ["    " + " ".join(f"{n:2}" for n in range(1, 11))]
-    for r in range(10):
-        cells = []
-        for c in range(10):
-            i = r * 10 + c
-            if i in board["hits"]:
-                mark = "💥"
-            elif i in board["misses"]:
-                mark = "·"
-            elif any(i in ship for ship in board["ships"]):
-                mark = "🚢"
-            else:
-                mark = "⬜"
+    board=g["bs_boards"][uid]
+    rows=[]
+    for r in range(6):
+        cells=[]
+        for c in range(6):
+            i=r*6+c
+            if i in board["hits"]: mark="💥"
+            elif i in board["misses"]: mark="○"
+            elif i in board["occupied"]: mark="X"
+            else: mark="·"
             cells.append(mark)
-        rows.append(f"{chr(65+r)}   " + " ".join(cells))
-    return "🚢 YOUR BATTLESHIP FLEET\n\n" + "\n".join(rows) + (
-        "\n\n💥 Hit | · Miss | 🚢 Your ship | ⬜ Unknown water"
-    )
+        rows.append(" ".join(cells))
+    return "🚢 YOUR FLEET\n\n"+"\n".join(rows)+"\n\nX Ship  💥 Hit  ○ Miss  · Water"
 
+def battleship_place_keyboard(g,uid):
+    board=g["bs_boards"][uid]
+    rows=[]
+    for r in range(6):
+        row=[]
+        for c in range(6):
+            i=r*6+c
+            row.append(InlineKeyboardButton("X" if i in board["occupied"] else "·",
+                callback_data=f"bs:place:{g['bs_chat']}:{g['id']}:{i}"))
+        rows.append(row)
+    rows.append([InlineKeyboardButton("↻ Rotate H/V",
+        callback_data=f"bs:rotate:{g['bs_chat']}:{g['id']}")])
+    return InlineKeyboardMarkup(rows)
 
-def battleship_attack_keyboard(g, uid):
-    results = g["bs_results"][uid]
-    rows = []
-    for r in range(10):
-        row = []
-        for c in range(10):
-            i = r * 10 + c
-            if results.get(i) is True:
-                label = "💥"
-            elif results.get(i) is False:
-                label = "·"
-            else:
-                label = f"{chr(65+r)}{c+1}"
-            row.append(InlineKeyboardButton(
-                label, callback_data=f"bs:shot:{g['id']}:{i}"
-            ))
+def battleship_attack_keyboard(g,uid):
+    results=g["bs_results"][uid]
+    rows=[]
+    for r in range(6):
+        row=[]
+        for c in range(6):
+            i=r*6+c
+            label="💥" if results.get(i) is True else "○" if results.get(i) is False else "·"
+            row.append(InlineKeyboardButton(label,callback_data=f"bs:shot:{g['id']}:{i}"))
         rows.append(row)
     return InlineKeyboardMarkup(rows)
 
-
-async def battleship_update_private_board(context, g, uid):
-    message_id = g["bs_private_messages"].get(uid)
-    if not message_id:
-        return
-    await context.bot.edit_message_text(
-        chat_id=uid,
-        message_id=message_id,
-        text=battleship_private_board(g, uid)
-    )
-
+async def battleship_update_private_board(context,g,uid):
+    mid=g["bs_private_messages"].get(uid)
+    if mid:
+        board=g["bs_boards"][uid]
+        if board["ready"]:
+            text=battleship_private_board(g,uid)+"\n\nFleet ready. Wait for opponent."
+            markup=None
+        else:
+            text=battleship_private_board(g,uid)+f"\n\nPlace ship {board['index']+1}/3 (length {BS_FLEET[board['index']]})"
+            markup=battleship_place_keyboard(g,uid)
+        await context.bot.edit_message_text(chat_id=uid,message_id=mid,text=text,reply_markup=markup)
 
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     chat = q.message.chat_id
-    g = games.get(chat)
     uid = q.from_user.id
+    if q.data.startswith(("bs:place:", "bs:rotate:")):
+        try:
+            chat = int(q.data.split(":")[2])
+        except (ValueError, IndexError):
+            await q.answer("Invalid panel.", show_alert=True)
+            return
+    g = games.get(chat)
     name = q.from_user.first_name
 
     needs_manual_answer = (
@@ -277,7 +265,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         expected_message = g.get("message")
         if q.data.startswith("whoami:"):
             action = q.data.split(":")[1]
-            expected_message = g.get("whoami_clue_id") if action == "skip" else g.get("message")
+            expected_message = g.get("whoami_clue_id") if action in ("skip","hint") else g.get("message")
         elif q.data.startswith("td:"):
             expected_message = g.get("td_panel_id")
         elif q.data.startswith("bs:"):
@@ -298,13 +286,33 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not g:
             await q.answer("Game not found.",show_alert=True)
             return
+        if action[1]=="hint":
+            if g.get("type")!="whoami" or not g.get("whoami_started") or q.message.message_id != g.get("whoami_clue_id"):
+                await q.answer("No active clue.",show_alert=True)
+                return
+            clues=g["whoami_clues"]
+            idx=g.get("whoami_hint_index",0)+1
+            if idx>=len(clues):
+                await q.answer("No more hints!")
+                return
+            g["whoami_hint_index"]=idx
+            shown="\\n".join("🔍 "+x for x in clues[:idx+1])
+            rows=[]
+            if idx<len(clues)-1:
+                rows.append([InlineKeyboardButton("💡 NEXT HINT",callback_data="whoami:hint")])
+            rows.append([InlineKeyboardButton("⏭️ SKIP ROUND",callback_data="whoami:skip")])
+            await q.answer("Hint revealed!")
+            await q.edit_message_text(f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/5\\n\\n{shown}",
+                reply_markup=InlineKeyboardMarkup(rows))
+            return
         if action[1]=="cat":
             if uid != g["creator"] or g.get("type")!="whoami_setup":
                 await q.answer("Only the creator can choose.",show_alert=True)
                 return
             category=action[2]
             def entry(name, clue, *aliases):
-                return (name, [clue], list(aliases))
+                return (name, [clue, f"My name has {len(name.split())} word(s).",
+                               f"My name starts with {name[0].upper()}."], list(aliases))
 
             bank = {
                 "cricket": [
@@ -546,172 +554,142 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
     if q.data.startswith("bs:"):
-        parts = q.data.split(":")
-        action = parts[1]
-        if not g or g.get("type") != "battleship" or len(parts) < 3 or parts[2] != g.get("id"):
-            await q.answer("This Battleship match has ended.", show_alert=True)
+        parts=q.data.split(":")
+        action=parts[1]
+        if not g or g.get("type")!="battleship":
+            await q.answer("Match ended.",show_alert=True)
             return
-        if q.message.message_id != g.get("bs_group_message_id"):
-            await q.answer("This Battleship panel is outdated.", show_alert=True)
+        players=g["bs_players"]
+
+        if action in ("place","rotate"):
+            if len(parts)<4 or parts[3]!=g["id"] or uid not in players:
+                await q.answer("Invalid placement.",show_alert=True); return
+            board=g["bs_boards"][uid]
+            if board["ready"] or g["bs_started"] or q.message.message_id!=g["bs_private_messages"].get(uid):
+                await q.answer("Placement closed.",show_alert=True); return
+            if action=="rotate":
+                board["horizontal"]=not board["horizontal"]
+                await q.answer("Orientation changed.")
+            else:
+                try: cell=int(parts[4])
+                except (ValueError,IndexError):
+                    await q.answer("Invalid cell.",show_alert=True); return
+                if cell not in range(36):
+                    await q.answer("Invalid cell.",show_alert=True); return
+                length=BS_FLEET[board["index"]]
+                r,c=divmod(cell,6)
+                h=board["horizontal"]
+                if (h and c+length>6) or (not h and r+length>6):
+                    await q.answer("Ship does not fit.",show_alert=True); return
+                cells={(r*6+c+j if h else (r+j)*6+c) for j in range(length)}
+                if cells & board["occupied"]:
+                    await q.answer("Ships cannot overlap.",show_alert=True); return
+                board["ships"].append(cells)
+                board["occupied"].update(cells)
+                board["index"]+=1
+                board["horizontal"]=True
+                if board["index"]==3:
+                    board["ready"]=True
+                await q.answer("Fleet ready!" if board["ready"] else "Ship placed.")
+            if board["ready"]:
+                await context.bot.edit_message_text(chat_id=uid,message_id=q.message.message_id,
+                    text=battleship_private_board(g,uid)+"\n\nFleet ready. Waiting for opponent.")
+            else:
+                await context.bot.edit_message_text(chat_id=uid,message_id=q.message.message_id,
+                    text=battleship_private_board(g,uid)+f"\n\nPlace ship {board['index']+1}/3 (length {BS_FLEET[board['index']]})",
+                    reply_markup=battleship_place_keyboard(g,uid))
+            ready=all(g["bs_boards"][x]["ready"] for x in players)
+            if ready:
+                g["bs_started"]=True
+                g["bs_turn"]=players[0]
+                await context.bot.edit_message_text(chat_id=chat,message_id=g["bs_group_message_id"],
+                    text=f"🚢 BATTLESHIP STARTED!\n\n{g['bs_names'][g['bs_turn']]}'s turn. Fire!",
+                    reply_markup=battleship_attack_keyboard(g,g["bs_turn"]))
+            else:
+                status="\n".join(f"{g['bs_names'][x]}: {'Ready' if g['bs_boards'][x]['ready'] else 'Placing'}" for x in players)
+                await context.bot.edit_message_text(chat_id=chat,message_id=g["bs_group_message_id"],
+                    text="🚢 BATTLESHIP\n\nPrivate placement\n\n"+status)
             return
 
-        players = g["bs_players"]
-        if action == "join":
-            if g["bs_started"]:
-                await q.answer("The match has already started.", show_alert=True)
-                return
-            if uid in players:
-                await q.answer("You already joined.", show_alert=True)
-                return
-            if len(players) >= 2:
-                await q.answer("The match is full.", show_alert=True)
-                return
+        if q.message.chat.type not in ("group","supergroup") or q.message.message_id!=g.get("bs_group_message_id"):
+            await q.answer("Use the group game panel.",show_alert=True); return
+        if len(parts)<3 or parts[2]!=g["id"]:
+            await q.answer("Old match.",show_alert=True); return
+
+        if action=="join":
+            if g["bs_started"] or uid in players or len(players)>=2:
+                await q.answer("Lobby full or unavailable.",show_alert=True); return
             try:
-                await context.bot.send_message(
-                    chat_id=uid,
-                    text="🚢 You're registered for Battleship! Wait for the creator to start the match."
-                )
+                await context.bot.send_message(chat_id=uid,text="🚢 Joined Battleship! Wait for private ship placement.")
             except Exception:
-                await q.answer("Open the bot privately and press START first.", show_alert=True)
-                return
+                await q.answer("Open bot DM and press /start first.",show_alert=True); return
             players.append(uid)
-            g["bs_names"][uid] = name
-            await q.answer("Joined Battleship!")
-            roster = "\n".join(
-                f"{i+1}. {g['bs_names'][player]}" for i, player in enumerate(players)
-            )
-            await q.edit_message_text(
-                "🚢 BATTLESHIP LOBBY\n\n" + roster +
-                f"\n\nPlayers: {len(players)}/2\nCreator can start when both have joined.",
+            g["bs_names"][uid]=name
+            await q.answer("Joined!")
+            roster="\n".join(f"{i+1}. {g['bs_names'][x]}" for i,x in enumerate(players))
+            await q.edit_message_text("🚢 BATTLESHIP LOBBY\n\n"+roster+"\n\n2 players required. Open bot DM first.",
                 reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🙋 JOIN BATTLESHIP", callback_data=f"bs:join:{g['id']}")],
-                    [InlineKeyboardButton("▶️ START MATCH", callback_data=f"bs:start:{g['id']}")]
-                ])
-            )
+                    [InlineKeyboardButton("🙋 JOIN",callback_data=f"bs:join:{g['id']}")],
+                    [InlineKeyboardButton("▶️ START",callback_data=f"bs:start:{g['id']}")]
+                ]))
             return
 
-        if action == "start":
-            if uid != g["creator"]:
-                await q.answer("Only the creator can start.", show_alert=True)
-                return
-            if g["bs_started"] or len(players) != 2:
-                await q.answer("Exactly 2 players must join first.", show_alert=True)
-                return
-
-            g["bs_boards"] = {
-                player: {"ships": battleship_fleet(), "hits": set(), "misses": set()}
-                for player in players
-            }
-            g["bs_results"] = {player: {} for player in players}
-            g["bs_private_messages"] = {}
+        if action=="start":
+            if uid!=g["creator"] or g["bs_started"] or len(players)!=2:
+                await q.answer("Creator only. Exactly 2 players required.",show_alert=True); return
+            g["bs_chat"]=chat
+            g["bs_boards"]={x:{"ships":[],"hits":set(),"misses":set(),"occupied":set(),
+                "index":0,"horizontal":True,"ready":False} for x in players}
+            g["bs_results"]={x:{} for x in players}
+            g["bs_private_messages"]={}
             try:
                 for player in players:
-                    dm = await context.bot.send_message(
-                        chat_id=player,
-                        text=battleship_private_board(g, player)
-                    )
-                    g["bs_private_messages"][player] = dm.message_id
-            except Exception as exc:
-                print(f"Battleship DM setup failed: {exc}")
-                g.pop("bs_boards", None)
-                g.pop("bs_results", None)
-                g.pop("bs_private_messages", None)
-                await q.answer("Both players must open the bot privately and press START.", show_alert=True)
-                return
-
-            g["bs_started"] = True
-            g["bs_turn"] = players[0]
-            await q.answer("Battleship started!")
-            await q.edit_message_text(
-                f"🚢 BATTLESHIP STARTED!\n\n"
-                f"👤 {g['bs_names'][players[0]]}\n"
-                f"👤 {g['bs_names'][players[1]]}\n\n"
-                f"🎯 {g['bs_names'][g['bs_turn']]}'s turn. Choose a coordinate to fire at!",
-                reply_markup=battleship_attack_keyboard(g, g["bs_turn"])
-            )
+                    dm=await context.bot.send_message(chat_id=player,
+                        text="🚢 PLACE SHIPS (lengths 3, 2, 2)\n\n"+battleship_private_board(g,player)+"\n\nPlace ship 1/3 (length 3)",
+                        reply_markup=battleship_place_keyboard(g,player))
+                    g["bs_private_messages"][player]=dm.message_id
+            except Exception as e:
+                print("Battleship DM error:",e)
+                g.pop("bs_boards",None); g.pop("bs_results",None); g.pop("bs_private_messages",None)
+                await q.answer("Both players must open bot DM and press /start.",show_alert=True); return
+            await q.answer("Private placement started!")
+            await q.edit_message_text("🚢 BATTLESHIP\n\nBoth players place ships privately. Fleet positions are hidden.")
             return
 
-        if action == "shot":
-            if not g.get("bs_started") or len(parts) != 4:
-                await q.answer("Battleship is not active.", show_alert=True)
-                return
-            if uid not in players:
-                await q.answer("You are not playing in this match.", show_alert=True)
-                return
+        if action=="shot":
+            if not g.get("bs_started") or len(parts)!=4 or uid not in players:
+                await q.answer("Match not active.",show_alert=True); return
+            if uid!=g["bs_turn"]:
+                await q.answer("Wait for your turn.",show_alert=True); return
             if g.get("bs_processing"):
-                await q.answer("The previous shot is still processing.", show_alert=True)
-                return
-            if uid != g["bs_turn"]:
-                await q.answer("Wait for your turn!", show_alert=True)
-                return
-            try:
-                cell = int(parts[3])
+                await q.answer("Shot processing.",show_alert=True); return
+            try: cell=int(parts[3])
             except ValueError:
-                await q.answer("Invalid coordinate.", show_alert=True)
+                await q.answer("Invalid cell.",show_alert=True); return
+            if cell not in range(36) or cell in g["bs_results"][uid]:
+                await q.answer("Invalid or repeated shot.",show_alert=True); return
+            opponent=players[1] if uid==players[0] else players[0]
+            target=g["bs_boards"][opponent]
+            g["bs_processing"]=True
+            hit=any(cell in ship for ship in target["ships"])
+            g["bs_results"][uid][cell]=hit
+            (target["hits"] if hit else target["misses"]).add(cell)
+            await battleship_update_private_board(context,g,opponent)
+            if len(target["hits"])==sum(BS_FLEET):
+                streaks[uid]=streaks.get(uid,0)+1
+                streaks[opponent]=0
+                games.pop(chat,None)
+                await q.answer("💥 HIT!")
+                await q.edit_message_text(f"🚢 BATTLESHIP FINISHED!\n\n🏆 {g['bs_names'][uid]} wins!\n🔥 Streak: {streaks[uid]}")
                 return
-            if cell not in range(100):
-                await q.answer("Invalid coordinate.", show_alert=True)
-                return
-            if cell in g["bs_results"][uid]:
-                await q.answer("You already fired at that coordinate.", show_alert=True)
-                return
-
-            opponent = players[1] if uid == players[0] else players[0]
-            target_board = g["bs_boards"][opponent]
-            hit = any(cell in ship for ship in target_board["ships"])
-            g["bs_processing"] = True
-            g["bs_results"][uid][cell] = hit
-            g["bs_turn"] = opponent
-            if hit:
-                target_board["hits"].add(cell)
-                outcome = "💥 HIT!"
-            else:
-                target_board["misses"].add(cell)
-                outcome = "🌊 MISS!"
-
-            try:
-                await battleship_update_private_board(context, g, opponent)
-            except Exception as exc:
-                print(f"Battleship private board update failed: {exc}")
-
-            sunk_length = None
-            if hit:
-                for ship_index, ship in enumerate(target_board["ships"]):
-                    if cell in ship and ship.issubset(target_board["hits"]):
-                        sunk = g.setdefault("bs_sunk", {}).setdefault(opponent, set())
-                        if ship_index not in sunk:
-                            sunk.add(ship_index)
-                            sunk_length = len(ship)
-                        break
-
-            coord = f"{chr(65 + cell // 10)}{cell % 10 + 1}"
-            total_ship_cells = sum(len(ship) for ship in target_board["ships"])
-            if len(target_board["hits"]) == total_ship_cells:
-                streaks[uid] = streaks.get(uid, 0) + 1
-                streaks[opponent] = 0
-                games.pop(chat, None)
-                await q.answer(outcome)
-                await q.edit_message_text(
-                    f"🚢 BATTLESHIP FINISHED!\n\n"
-                    f"{outcome} {coord}\n"
-                    f"🏆 Winner: {g['bs_names'][uid]}!\n"
-                    f"🔥 Winning streak: {streaks[uid]}\n"
-                    f"💔 {g['bs_names'][opponent]} streak: 0"
-                )
-                return
-
-            g["bs_processing"] = False
-            await q.answer(outcome + (f" Ship sunk ({sunk_length})!" if sunk_length else ""))
-            await q.edit_message_text(
-                f"🚢 BATTLESHIP\n\n"
-                f"{g['bs_names'][uid]} fired at {coord}: {outcome}"
-                + (f"\n🚢 Ship sunk ({sunk_length} cells)!" if sunk_length else "")
-                + f"\n\n🎯 {g['bs_names'][opponent]}'s turn. Choose a coordinate!",
-                reply_markup=battleship_attack_keyboard(g, opponent)
-            )
+            g["bs_turn"]=opponent
+            g["bs_processing"]=False
+            outcome="💥 HIT!" if hit else "○ MISS!"
+            await q.answer(outcome)
+            await q.edit_message_text(f"🚢 BATTLESHIP\n\n{g['bs_names'][uid]}: {outcome}\n\n🎯 {g['bs_names'][opponent]}'s turn.",
+                reply_markup=battleship_attack_keyboard(g,opponent))
             return
-
-        await q.answer("Unknown Battleship action.", show_alert=True)
+        await q.answer("Unknown action.",show_alert=True)
         return
 
     if q.data.startswith("imp:"):
@@ -1019,7 +997,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "type": "battleship", "bs_players": [], "bs_names": {},
                 "bs_started": False, "bs_group_message_id": q.message.message_id
             })
-            text = "🚢 BATTLESHIP\n\nTwo players. Each gets a private 10×10 fleet. Ships are placed randomly. Take turns firing at coordinates!"
+            text = "🚢 BATTLESHIP\n\nTwo players. Place ships manually on a 6×6 grid in private bot DMs. Then take turns firing!"
         elif q.data == "select:2048":
             b = [[0]*4 for _ in range(4)]
             for _ in range(2):
@@ -1810,15 +1788,17 @@ async def whoami_new_round(context, chat, g):
     g["whoami_guessed"] = []
     g["whoami_round_done"] = False
 
+    g["whoami_hint_index"] = 0
     clue = g["whoami_clues"][0]
     msg = await context.bot.send_message(
         chat_id=chat,
         text=f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/5\n\n"
              f"🔍 {clue}\n\n"
              "Joined players: first correct answer wins 1 point. Creator may skip this round.",
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("⏭️ SKIP ROUND", callback_data="whoami:skip")
-        ]])
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("💡 NEXT HINT", callback_data="whoami:hint")],
+            [InlineKeyboardButton("⏭️ SKIP ROUND", callback_data="whoami:skip")]
+        ])
     )
     g["whoami_clue_id"] = msg.message_id
 
