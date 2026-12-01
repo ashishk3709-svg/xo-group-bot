@@ -868,13 +868,13 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         g["scores"][uid] = 0
 
         if len(g["players"]) < g["mode"]:
-            roster = "\\n".join(
+            roster = "\n".join(
                 f"👤 {g['names'][u]}" for u in g["players"]
             )
             await q.edit_message_text(
-                f"✊ ROCK PAPER SCISSORS\\n\\n"
-                f"Mode: {g['mode']} Players | Target: {g['target']}\\n\\n"
-                f"{roster}\\n\\n"
+                f"✊ ROCK PAPER SCISSORS\n\n"
+                f"Mode: {g['mode']} Players | Target: {g['target']}\n\n"
+                f"{roster}\n\n"
                 f"Waiting for {g['mode'] - len(g['players'])} more player(s)...",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("🎮 JOIN GAME", callback_data="rpsjoin")]
@@ -882,13 +882,13 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
 
-        roster = "\\n".join(
+        roster = "\n".join(
             f"👤 {g['names'][u]}" for u in g["players"]
         )
         await q.edit_message_text(
-            f"✊ ROCK PAPER SCISSORS MATCH STARTED!\\n\\n"
-            f"Mode: {g['mode']} Players | Target: {g['target']}\\n\\n"
-            f"{roster}\\n\\nEveryone choose secretly!",
+            f"✊ ROCK PAPER SCISSORS MATCH STARTED!\n\n"
+            f"Mode: {g['mode']} Players | Target: {g['target']}\n\n"
+            f"{roster}\n\nEveryone choose secretly!",
             reply_markup=rps_menu()
         )
         return
