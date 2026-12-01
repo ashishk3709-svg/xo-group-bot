@@ -25,10 +25,11 @@ def menu():
         [InlineKeyboardButton("✊ Rock Paper Scissors", callback_data="select:rps")],
         [InlineKeyboardButton("🔢 Number Guessing Battle", callback_data="select:num")],
         [InlineKeyboardButton("💣 Minesweeper", callback_data="select:mine")],
-        [InlineKeyboardButton("🔢 2048 Duel", callback_data="select:2048")],
+        [InlineKeyboardButton("🔢 2048 Puzzle", callback_data="select:2048")],
         [InlineKeyboardButton("🔥 Truth or Dare", callback_data="select:td")],
         [InlineKeyboardButton("🕵️ Impostor", callback_data="select:impostor")],
         [InlineKeyboardButton("🕵️ WHO AM I?", callback_data="select:whoami")],
+        [InlineKeyboardButton("🚢 Battleship", callback_data="select:battleship")],
     ])
 
 def join_menu():
@@ -176,21 +177,121 @@ async def show_ludo(q, g, caption, keyboard=None):
         )
     else:
         await q.message.delete()
-        await q.message.get_bot().send_photo(
+        sent = await q.message.get_bot().send_photo(
             chat_id=q.message.chat_id, photo=poster,
             caption=caption, reply_markup=keyboard
         )
+        g["message"] = sent.message_id
+
+
+def battleship_fleet():
+    """Create a private 10x10 fleet: ship lengths 5, 4, 3, 3, 2."""
+    occupied = set()
+    ships = []
+    for length in (5, 4, 3, 3, 2):
+        while True:
+            horizontal = random.choice((True, False))
+            row = random.randrange(10) if horizontal else random.randrange(11 - length)
+            col = random.randrange(11 - length) if horizontal else random.randrange(10)
+            cells = {
+                (row * 10 + col + offset) if horizontal
+                else ((row + offset) * 10 + col)
+                for offset in range(length)
+            }
+            if not cells & occupied:
+                ships.append(cells)
+                occupied.update(cells)
+                break
+    return ships
+
+
+def battleship_private_board(g, uid):
+    board = g["bs_boards"][uid]
+    rows = ["    " + " ".join(f"{n:2}" for n in range(1, 11))]
+    for r in range(10):
+        cells = []
+        for c in range(10):
+            i = r * 10 + c
+            if i in board["hits"]:
+                mark = "💥"
+            elif i in board["misses"]:
+                mark = "·"
+            elif any(i in ship for ship in board["ships"]):
+                mark = "🚢"
+            else:
+                mark = "⬜"
+            cells.append(mark)
+        rows.append(f"{chr(65+r)}   " + " ".join(cells))
+    return "🚢 YOUR BATTLESHIP FLEET\n\n" + "\n".join(rows) + (
+        "\n\n💥 Hit | · Miss | 🚢 Your ship | ⬜ Unknown water"
+    )
+
+
+def battleship_attack_keyboard(g, uid):
+    results = g["bs_results"][uid]
+    rows = []
+    for r in range(10):
+        row = []
+        for c in range(10):
+            i = r * 10 + c
+            if results.get(i) is True:
+                label = "💥"
+            elif results.get(i) is False:
+                label = "·"
+            else:
+                label = f"{chr(65+r)}{c+1}"
+            row.append(InlineKeyboardButton(
+                label, callback_data=f"bs:shot:{g['id']}:{i}"
+            ))
+        rows.append(row)
+    return InlineKeyboardMarkup(rows)
+
+
+async def battleship_update_private_board(context, g, uid):
+    message_id = g["bs_private_messages"].get(uid)
+    if not message_id:
+        return
+    await context.bot.edit_message_text(
+        chat_id=uid,
+        message_id=message_id,
+        text=battleship_private_board(g, uid)
+    )
 
 
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
-    if not (q.data in ("ludojoin", "ludostart", "ludoroll") or q.data.startswith("ludomove:") or q.data.startswith("imp:") or q.data == "arena:join"):
-        await q.answer()
     chat = q.message.chat_id
     g = games.get(chat)
     uid = q.from_user.id
     name = q.from_user.first_name
 
+    needs_manual_answer = (
+        q.data.startswith(("whoami:", "imp:", "td:", "bs:", "rpsmode:", "rpspoints:", "rps:", "mine:", "2048:", "numguess:", "select:"))
+        or q.data in ("arena:join", "rpsjoin", "numjoin", "join")
+        or q.data.startswith("move:")
+        or q.data in ("ludojoin", "ludostart", "ludoroll")
+        or q.data.startswith("ludomove:")
+    )
+
+    if g and q.message.chat.type in ("group", "supergroup"):
+        expected_message = g.get("message")
+        if q.data.startswith("whoami:"):
+            action = q.data.split(":")[1]
+            expected_message = g.get("whoami_clue_id") if action == "skip" else g.get("message")
+        elif q.data.startswith("td:"):
+            expected_message = g.get("td_panel_id")
+        elif q.data.startswith("bs:"):
+            expected_message = g.get("bs_group_message_id")
+        elif q.data.startswith("imp:"):
+            action = q.data.split(":")[1]
+            expected_message = g.get("message") if action in ("join", "start") else None
+
+        if expected_message and q.message.message_id != expected_message:
+            await q.answer("This button belongs to an old game panel.", show_alert=True)
+            return
+
+    if not needs_manual_answer:
+        await q.answer()
 
     if q.data.startswith("whoami:"):
         action=q.data.split(":")
@@ -320,7 +421,9 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             }
             g.update({"type":"whoami","whoami_category":category,"whoami_bank":bank[category],
                       "whoami_players":[],"whoami_names":{},"whoami_scores":{},
-                      "whoami_round":0,"whoami_started":False})
+                      "whoami_round":1,"whoami_started":False,"whoami_used":[],
+                      "whoami_round_done":False})
+            await q.answer()
             await q.edit_message_text("🕵️ WHO AM I? — "+category.upper()+"\n\nJoin the game! Five rounds. Reply to the latest clue to guess.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("🙋 JOIN",callback_data="whoami:join")],
@@ -339,6 +442,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             g["whoami_names"][uid]=name
             g["whoami_scores"][uid]=0
             roster="\n".join(f"{i+1}. {g['whoami_names'][x]}" for i,x in enumerate(players))
+            await q.answer()
             await q.edit_message_text("🕵️ WHO AM I? LOBBY\n\n"+roster+"\n\nFive rounds!",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("🙋 JOIN",callback_data="whoami:join")],
@@ -354,30 +458,20 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             g["whoami_round"]=1
             g["whoami_used"]=[]
             g["whoami_guessed"]=[]
-            g["whoami_hint"]=0
+            await q.answer()
             await whoami_new_round(context,chat,g)
-            await q.edit_message_text("🕵️ WHO AM I? STARTED!\n\nRound 1 of 5. The creator controls the hints.")
+            await q.edit_message_text("🕵️ WHO AM I? STARTED!\n\nRound 1 of 5. The creator can skip a round if needed.")
             return
-        if action[1]=="hint":
-            if uid!=g["creator"] or not g["whoami_started"]:
-                await q.answer("Only the creator can reveal hints.",show_alert=True)
+        if action[1]=="skip":
+            if uid != g["creator"] or not g.get("whoami_started") or q.message.message_id != g.get("whoami_clue_id"):
+                await q.answer("Only the creator can skip the current round.",show_alert=True)
                 return
-            await whoami_next_hint(context,chat,g)
-            return
-        if action[1]=="next":
-            if uid!=g["creator"] or not g.get("whoami_round_done"):
-                await q.answer("Only the creator can start the next round.",show_alert=True)
-                return
-            if g["whoami_round"]>=5:
-                board=sorted(g["whoami_scores"].items(),key=lambda x:x[1],reverse=True)
-                result="\n".join(f"{i+1}. {g['whoami_names'][u]} — {v} pts" for i,(u,v) in enumerate(board))
-                await context.bot.send_message(chat_id=chat,text="🏆 WHO AM I? FINAL LEADERBOARD\n\n"+result)
-                g["whoami_started"]=False
-                g["whoami_round_done"]=False
-                return
-            g["whoami_round"]+=1
-            g["whoami_round_done"]=False
-            g["whoami_used"].append(g["whoami_answer"])
+            await q.answer()
+            try:
+                await context.bot.edit_message_reply_markup(chat_id=chat, message_id=g["whoami_clue_id"], reply_markup=None)
+            except Exception:
+                pass
+            g["whoami_round"] += 1
             await whoami_new_round(context,chat,g)
             return
         return
@@ -430,6 +524,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Open the bot privately and press START first!", show_alert=True)
             return
 
+        await q.answer("Joined RPS Arena!")
         if g.get("p2") is None:
             text = f"⚡ RPS ARENA\n\n{name} joined!\nWaiting for Player 2..."
         else:
@@ -449,6 +544,176 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+
+    if q.data.startswith("bs:"):
+        parts = q.data.split(":")
+        action = parts[1]
+        if not g or g.get("type") != "battleship" or len(parts) < 3 or parts[2] != g.get("id"):
+            await q.answer("This Battleship match has ended.", show_alert=True)
+            return
+        if q.message.message_id != g.get("bs_group_message_id"):
+            await q.answer("This Battleship panel is outdated.", show_alert=True)
+            return
+
+        players = g["bs_players"]
+        if action == "join":
+            if g["bs_started"]:
+                await q.answer("The match has already started.", show_alert=True)
+                return
+            if uid in players:
+                await q.answer("You already joined.", show_alert=True)
+                return
+            if len(players) >= 2:
+                await q.answer("The match is full.", show_alert=True)
+                return
+            try:
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text="🚢 You're registered for Battleship! Wait for the creator to start the match."
+                )
+            except Exception:
+                await q.answer("Open the bot privately and press START first.", show_alert=True)
+                return
+            players.append(uid)
+            g["bs_names"][uid] = name
+            await q.answer("Joined Battleship!")
+            roster = "\n".join(
+                f"{i+1}. {g['bs_names'][player]}" for i, player in enumerate(players)
+            )
+            await q.edit_message_text(
+                "🚢 BATTLESHIP LOBBY\n\n" + roster +
+                f"\n\nPlayers: {len(players)}/2\nCreator can start when both have joined.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🙋 JOIN BATTLESHIP", callback_data=f"bs:join:{g['id']}")],
+                    [InlineKeyboardButton("▶️ START MATCH", callback_data=f"bs:start:{g['id']}")]
+                ])
+            )
+            return
+
+        if action == "start":
+            if uid != g["creator"]:
+                await q.answer("Only the creator can start.", show_alert=True)
+                return
+            if g["bs_started"] or len(players) != 2:
+                await q.answer("Exactly 2 players must join first.", show_alert=True)
+                return
+
+            g["bs_boards"] = {
+                player: {"ships": battleship_fleet(), "hits": set(), "misses": set()}
+                for player in players
+            }
+            g["bs_results"] = {player: {} for player in players}
+            g["bs_private_messages"] = {}
+            try:
+                for player in players:
+                    dm = await context.bot.send_message(
+                        chat_id=player,
+                        text=battleship_private_board(g, player)
+                    )
+                    g["bs_private_messages"][player] = dm.message_id
+            except Exception as exc:
+                print(f"Battleship DM setup failed: {exc}")
+                g.pop("bs_boards", None)
+                g.pop("bs_results", None)
+                g.pop("bs_private_messages", None)
+                await q.answer("Both players must open the bot privately and press START.", show_alert=True)
+                return
+
+            g["bs_started"] = True
+            g["bs_turn"] = players[0]
+            await q.answer("Battleship started!")
+            await q.edit_message_text(
+                f"🚢 BATTLESHIP STARTED!\n\n"
+                f"👤 {g['bs_names'][players[0]]}\n"
+                f"👤 {g['bs_names'][players[1]]}\n\n"
+                f"🎯 {g['bs_names'][g['bs_turn']]}'s turn. Choose a coordinate to fire at!",
+                reply_markup=battleship_attack_keyboard(g, g["bs_turn"])
+            )
+            return
+
+        if action == "shot":
+            if not g.get("bs_started") or len(parts) != 4:
+                await q.answer("Battleship is not active.", show_alert=True)
+                return
+            if uid not in players:
+                await q.answer("You are not playing in this match.", show_alert=True)
+                return
+            if g.get("bs_processing"):
+                await q.answer("The previous shot is still processing.", show_alert=True)
+                return
+            if uid != g["bs_turn"]:
+                await q.answer("Wait for your turn!", show_alert=True)
+                return
+            try:
+                cell = int(parts[3])
+            except ValueError:
+                await q.answer("Invalid coordinate.", show_alert=True)
+                return
+            if cell not in range(100):
+                await q.answer("Invalid coordinate.", show_alert=True)
+                return
+            if cell in g["bs_results"][uid]:
+                await q.answer("You already fired at that coordinate.", show_alert=True)
+                return
+
+            opponent = players[1] if uid == players[0] else players[0]
+            target_board = g["bs_boards"][opponent]
+            hit = any(cell in ship for ship in target_board["ships"])
+            g["bs_processing"] = True
+            g["bs_results"][uid][cell] = hit
+            g["bs_turn"] = opponent
+            if hit:
+                target_board["hits"].add(cell)
+                outcome = "💥 HIT!"
+            else:
+                target_board["misses"].add(cell)
+                outcome = "🌊 MISS!"
+
+            try:
+                await battleship_update_private_board(context, g, opponent)
+            except Exception as exc:
+                print(f"Battleship private board update failed: {exc}")
+
+            sunk_length = None
+            if hit:
+                for ship_index, ship in enumerate(target_board["ships"]):
+                    if cell in ship and ship.issubset(target_board["hits"]):
+                        sunk = g.setdefault("bs_sunk", {}).setdefault(opponent, set())
+                        if ship_index not in sunk:
+                            sunk.add(ship_index)
+                            sunk_length = len(ship)
+                        break
+
+            coord = f"{chr(65 + cell // 10)}{cell % 10 + 1}"
+            total_ship_cells = sum(len(ship) for ship in target_board["ships"])
+            if len(target_board["hits"]) == total_ship_cells:
+                streaks[uid] = streaks.get(uid, 0) + 1
+                streaks[opponent] = 0
+                games.pop(chat, None)
+                await q.answer(outcome)
+                await q.edit_message_text(
+                    f"🚢 BATTLESHIP FINISHED!\n\n"
+                    f"{outcome} {coord}\n"
+                    f"🏆 Winner: {g['bs_names'][uid]}!\n"
+                    f"🔥 Winning streak: {streaks[uid]}\n"
+                    f"💔 {g['bs_names'][opponent]} streak: 0"
+                )
+                return
+
+            g["bs_processing"] = False
+            await q.answer(outcome + (f" Ship sunk ({sunk_length})!" if sunk_length else ""))
+            await q.edit_message_text(
+                f"🚢 BATTLESHIP\n\n"
+                f"{g['bs_names'][uid]} fired at {coord}: {outcome}"
+                + (f"\n🚢 Ship sunk ({sunk_length} cells)!" if sunk_length else "")
+                + f"\n\n🎯 {g['bs_names'][opponent]}'s turn. Choose a coordinate!",
+                reply_markup=battleship_attack_keyboard(g, opponent)
+            )
+            return
+
+        await q.answer("Unknown Battleship action.", show_alert=True)
+        return
+
     if q.data.startswith("imp:"):
         parts = q.data.split(":")
         action = parts[1]
@@ -461,6 +726,9 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         g = games.get(chat)
         if not g or g.get("type") != "impostor":
             await q.answer("This Impostor game has ended.", show_alert=True)
+            return
+        if action in ("skip", "vote") and (len(parts) != 5 or parts[3] != g.get("id")):
+            await q.answer("This vote belongs to an old match.", show_alert=True)
             return
 
         players = g["imp_players"]
@@ -479,6 +747,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 await q.answer("Open the bot privately and press START first.", show_alert=True)
                 return
+            await q.answer("Joined!")
             players.append(uid)
             g["imp_names"][uid] = name
             roster = "\n".join(
@@ -503,6 +772,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
 
             g["imp_started"] = True
+            await q.answer("Game started!")
             g["imp_word"] = random.choice(IMPOSTOR_WORDS)
             previous = last_impostor.get(chat)
             eligible = [p for p in players if p != previous] or players
@@ -532,7 +802,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if uid in g["imp_skip_votes"]:
                 await q.answer("Your vote is already recorded.", show_alert=True)
                 return
-            choice = parts[3]
+            choice = parts[4]
             g["imp_skip_votes"][uid] = choice
             await q.answer("Private vote recorded!")
             if len(g["imp_skip_votes"]) == len(players):
@@ -556,7 +826,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if uid in g["imp_votes"]:
                 await q.answer("Your vote is already locked.", show_alert=True)
                 return
-            target = int(parts[3])
+            target = int(parts[4])
             if target not in players or target == uid:
                 await q.answer("Invalid vote.", show_alert=True)
                 return
@@ -611,6 +881,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if uid in players:
                 await q.answer("You already joined!")
                 return
+            await q.answer("Joined!")
             players.append(uid)
             g["td_names"][uid]=name
             g["td_skips"][uid]=0
@@ -629,6 +900,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if uid != g["creator"] or g["td_started"] or len(players)<2:
                 await q.answer("Creator only. At least 2 players must join.",show_alert=True)
                 return
+            await q.answer()
             g["td_started"]=True
             g["td_turn"]=0
             await q.edit_message_text(
@@ -655,11 +927,11 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if g["td_skips"][uid] >= 3:
                 await q.answer("No skips left! This question is compulsory.",show_alert=True)
                 return
+            await q.answer()
             g["td_skips"][uid] += 1
-            await q.edit_message_text("⏭️ Question skipped.")
-            await context.bot.edit_message_text(
-                chat_id=chat, message_id=g["td_panel_id"],
-                text=f"🔥 {g['td_names'][uid]}'s turn\nSkips left: {3-g['td_skips'][uid]}",
+            g["td_prompt_id"] = None
+            await q.edit_message_text(
+                text=f"⏭️ Question skipped.\n\n🔥 {g['td_names'][uid]}'s turn\nSkips left: {3-g['td_skips'][uid]}",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("💚 TRUTH",callback_data="td:truth"),
                      InlineKeyboardButton("❤️ DARE",callback_data="td:dare")]
@@ -668,10 +940,14 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         if action in ("truth","dare"):
+            if q.message.message_id != g.get("td_panel_id"):
+                await q.answer("This turn panel is outdated.", show_alert=True)
+                return
             pool=g["td_"+action]
             if not pool:
                 await q.answer("No prompts left in this category!",show_alert=True)
                 return
+            await q.answer()
             prompt=pool.pop(random.randrange(len(pool)))
             g["td_current_kind"]=action
             remaining=3-g["td_skips"][uid]
@@ -738,6 +1014,12 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                       "mines":set(random.sample(range(36),6)),
                       "revealed":set(),"flags":set(),"mode":"open","over":False})
             text="💣 MINESWEEPER\n\nReveal safe tiles. Numbers show nearby mines. Switch to FLAG to mark suspected mines!"
+        elif q.data == "select:battleship":
+            g.update({
+                "type": "battleship", "bs_players": [], "bs_names": {},
+                "bs_started": False, "bs_group_message_id": q.message.message_id
+            })
+            text = "🚢 BATTLESHIP\n\nTwo players. Each gets a private 10×10 fleet. Ships are placed randomly. Take turns firing at coordinates!"
         elif q.data == "select:2048":
             b = [[0]*4 for _ in range(4)]
             for _ in range(2):
@@ -745,12 +1027,15 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 b[r][c] = 2
             g.update({"type":"2048","owner":uid,"board":b,"score":0})
             text = "🔢 2048 SINGLE PLAYER\n\n" + "\n".join(" ".join(str(x or '⬜') for x in row) for row in b) + "\n\nScore: 0"
-        else:
+        elif q.data == "select:num":
             g.update({
                 "type": "number", "p1": None, "p2": None,
                 "turn": None, "secret": None, "names": {}
             })
             text = "🔢 NUMBER GUESSING BATTLE\n\nJoin the game and guess the secret number from 1 to 10!"
+        else:
+            await q.answer("Unknown game selection.", show_alert=True)
+            return
         if g["type"] == "rps_mode_setup":
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("👥 2 PLAYERS", callback_data="rpsmode:2")],
@@ -800,6 +1085,11 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 [[InlineKeyboardButton("🚩 FLAG MODE" if g["mode"]=="flag" else "👆 REVEAL MODE", callback_data="mine:mode"),
                   InlineKeyboardButton("🔄 RESTART", callback_data="mine:restart")]]
             )
+        elif g["type"] == "battleship":
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🙋 JOIN BATTLESHIP", callback_data=f"bs:join:{g['id']}")],
+                [InlineKeyboardButton("▶️ START MATCH", callback_data=f"bs:start:{g['id']}")]
+            ])
         elif g["type"] == "2048":
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("⬆️", callback_data="2048:up")],
@@ -810,6 +1100,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             ])
         else:
             keyboard = join_menu()
+        await q.answer()
         await q.edit_message_text(text, reply_markup=keyboard)
         return
 
@@ -818,10 +1109,11 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Only the host can choose the mode.", show_alert=True)
             return
         g["mode"] = int(q.data.split(":")[1])
+        await q.answer()
         g["type"] = "rps_target_setup"
         await q.edit_message_text(
-            f"✊ ROCK PAPER SCISSORS\\n\\n"
-            f"Mode: {g['mode']} Players\\n"
+            f"✊ ROCK PAPER SCISSORS\n\n"
+            f"Mode: {g['mode']} Players\n"
             "Choose the winning target:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("5 Points", callback_data="rpspoints:5"),
@@ -837,14 +1129,15 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Only the host can choose the target.", show_alert=True)
             return
         g["target"] = int(q.data.split(":")[1])
+        await q.answer()
         g["type"] = "rps"
         g["players"] = []
         g["choices"] = {}
         g["scores"] = {}
         await q.edit_message_text(
-            f"✊ ROCK PAPER SCISSORS\\n\\n"
-            f"Mode: {g['mode']} Players\\n"
-            f"Target: {g['target']} points\\n\\n"
+            f"✊ ROCK PAPER SCISSORS\n\n"
+            f"Mode: {g['mode']} Players\n"
+            f"Target: {g['target']} points\n\n"
             "Waiting for players...",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🎮 JOIN GAME", callback_data="rpsjoin")]
@@ -863,6 +1156,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Match is full!", show_alert=True)
             return
 
+        await q.answer("Joined!")
         g["players"].append(uid)
         g["names"][uid] = name
         g["scores"][uid] = 0
@@ -910,6 +1204,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Invalid choice!", show_alert=True)
             return
         g["choices"][uid] = choice
+        await q.answer("Choice locked!")
 
         if len(g["choices"]) < len(players):
             return
@@ -939,17 +1234,17 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not winners:
             result = "🤝 ROUND DRAW! No points awarded."
         else:
-            result = "🏆 ROUND POINTS:\\n" + "\\n".join(
+            result = "🏆 ROUND POINTS:\n" + "\n".join(
                 f"{g['names'][u]}: +{round_points[u]}"
                 for u in players
             )
 
-        scoreboard = "\\n".join(
+        scoreboard = "\n".join(
             f"{g['names'][u]}: {g['scores'][u]}" for u in players
         )
         reached = [u for u in players if g["scores"][u] >= g["target"]]
 
-        choices_text = "\\n".join(
+        choices_text = "\n".join(
             f"👤 {g['names'][u]}: {labels[g['choices'][u]]}"
             for u in players
         )
@@ -965,28 +1260,28 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     if u != winner:
                         streaks[u] = 0
                 final = (
-                    f"\\n\\n🏆 MATCH WINNER: {g['names'][winner]}!"
-                    f"\\n🔥 Winning streak: {streaks[winner]}"
+                    f"\n\n🏆 MATCH WINNER: {g['names'][winner]}!"
+                    f"\n🔥 Winning streak: {streaks[winner]}"
                 )
             else:
                 for u in players:
                     streaks[u] = 0
-                final = "\\n\\n🤝 MATCH DRAW! Multiple players reached the target with the same score."
+                final = "\n\n🤝 MATCH DRAW! Multiple players reached the target with the same score."
 
             games.pop(chat, None)
             await q.edit_message_text(
-                f"✊ ROCK PAPER SCISSORS - FINAL RESULT\\n\\n"
-                f"{choices_text}\\n\\n{result}\\n\\n"
-                f"📊 FINAL SCORE\\n{scoreboard}{final}\\n\\n"
+                f"✊ ROCK PAPER SCISSORS - FINAL RESULT\n\n"
+                f"{choices_text}\n\n{result}\n\n"
+                f"📊 FINAL SCORE\n{scoreboard}{final}\n\n"
                 "Play again with /ayoo"
             )
             return
 
         g["choices"] = {}
         await q.edit_message_text(
-            f"✊ ROCK PAPER SCISSORS - ROUND RESULT\\n\\n"
-            f"{choices_text}\\n\\n{result}\\n\\n"
-            f"📊 SCORE\\n{scoreboard}\\n\\nNext round: choose!",
+            f"✊ ROCK PAPER SCISSORS - ROUND RESULT\n\n"
+            f"{choices_text}\n\n{result}\n\n"
+            f"📊 SCORE\n{scoreboard}\n\nNext round: choose!",
             reply_markup=rps_menu()
         )
         return
@@ -1133,6 +1428,16 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("This isn't your game.", show_alert=True)
             return
         action=q.data.split(":")
+        if action[1] in ("open", "flag"):
+            try:
+                tile = int(action[2])
+            except (ValueError, IndexError):
+                await q.answer("Invalid tile.", show_alert=True)
+                return
+            if tile not in range(36):
+                await q.answer("Invalid tile.", show_alert=True)
+                return
+        await q.answer()
         if action[1]=="mode":
             g["mode"]="flag" if g["mode"]=="open" else "open"
         elif action[1]=="restart":
@@ -1177,15 +1482,18 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         rows.append([InlineKeyboardButton("🚩 FLAG MODE" if g["mode"]=="flag" else "👆 REVEAL MODE",callback_data="mine:mode"),
                      InlineKeyboardButton("🔄 RESTART",callback_data="mine:restart")])
         status="💥 BOOM! Game over." if g["over"] and len(g["revealed"])!=30 else "🏆 YOU WIN!" if len(g["revealed"])==30 else f"🚩 Flags: {len(g['flags'])}/6"
-        await q.edit_message_text("💣 MINESWEEPER\\n━━━━━━━━━━━━\\n"+status,
+        await q.edit_message_text("💣 MINESWEEPER\n━━━━━━━━━━━━\n"+status,
                                   reply_markup=InlineKeyboardMarkup(rows))
         return
 
     if q.data.startswith("2048:"):
         if not g or g.get("type") != "2048":
+            await q.answer("No active 2048 game.", show_alert=True)
             return
         if uid != g["owner"]:
+            await q.answer("This is not your 2048 game.", show_alert=True)
             return
+        await q.answer()
         direction = q.data.split(":")[1]
         if direction == "restart":
             b = [[0]*4 for _ in range(4)]
@@ -1234,10 +1542,11 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         won = any(2048 in row for row in g["board"])
         full = all(all(row) for row in g["board"])
         stuck = full and all(
-            g["board"][r][c] != g["board"][r+1][c] and
+            g["board"][r][c] != g["board"][r+1][c]
+            for r in range(3) for c in range(4)
+        ) and all(
             g["board"][r][c] != g["board"][r][c+1]
-            for r in range(4) for c in range(4)
-            if r < 3 and c < 3
+            for r in range(4) for c in range(3)
         )
         status = "\n🏆 YOU REACHED 2048!" if won else "\n🏁 GAME OVER!" if stuck else ""
         await q.edit_message_text(
@@ -1259,8 +1568,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if q.data == "numjoin":
         if not g or g.get("type") != "number":
+            await q.answer("No Number Guessing lobby.", show_alert=True)
             return
         if g["p1"] is None:
+            await q.answer("Joined!")
             g["p1"] = uid
             g["names"][uid] = name
             await q.edit_message_text(
@@ -1270,8 +1581,13 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ])
             )
             return
-        if g["p1"] == uid or g["p2"] is not None:
+        if g["p1"] == uid:
+            await q.answer("Waiting for another player!", show_alert=True)
             return
+        if g["p2"] is not None:
+            await q.answer("The match is full.", show_alert=True)
+            return
+        await q.answer("Joined!")
         g["p2"] = uid
         g["names"][uid] = name
         g["secret"] = random.randint(1, 10)
@@ -1290,10 +1606,20 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if q.data.startswith("numguess:"):
         if not g or g.get("type") != "number" or g.get("p2") is None:
+            await q.answer("No active number match.", show_alert=True)
             return
         if uid != g["turn"]:
+            await q.answer("Wait for your turn!", show_alert=True)
             return
-        guess = int(q.data.split(":")[1])
+        try:
+            guess = int(q.data.split(":")[1])
+        except (ValueError, IndexError):
+            await q.answer("Invalid guess.", show_alert=True)
+            return
+        if guess not in range(1, 11):
+            await q.answer("Invalid guess.", show_alert=True)
+            return
+        await q.answer()
         if guess == g["secret"]:
             winner = uid
             loser = g["p2"] if uid == g["p1"] else g["p1"]
@@ -1333,6 +1659,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("No open match.", show_alert=True)
             return
         if g["x"] is None:
+            await q.answer()
             g["x"] = uid
             g["names"][uid] = name
             await q.edit_message_text(
@@ -1347,6 +1674,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Match is full!", show_alert=True)
             return
 
+        await q.answer()
         g["o"] = uid
         g["names"][uid] = name
         g["turn"] = g["x"]
@@ -1365,9 +1693,13 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Not your turn!", show_alert=True)
             return
         index = int(index)
+        if index not in range(9):
+            await q.answer("Invalid square.", show_alert=True)
+            return
         if g["b"][index]:
             await q.answer("Square occupied!", show_alert=True)
             return
+        await q.answer()
 
         mark = "❌" if uid == g["x"] else "⭕"
         g["b"][index] = mark
@@ -1429,8 +1761,8 @@ async def imp_skip_vote(context, chat, g):
         chat, "🗳️ Everyone has given a hint. Private SKIP voting has started!"
     )
     kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("⏭️ SKIP — another hint", callback_data=f"imp:skip:{chat}:yes")],
-        [InlineKeyboardButton("➡️ CONTINUE — final vote", callback_data=f"imp:skip:{chat}:no")]
+        [InlineKeyboardButton("⏭️ SKIP — another hint", callback_data=f"imp:skip:{chat}:{g['id']}:yes")],
+        [InlineKeyboardButton("➡️ CONTINUE — final vote", callback_data=f"imp:skip:{chat}:{g['id']}:no")]
     ])
     for uid in g["imp_players"]:
         await context.bot.send_message(
@@ -1447,7 +1779,7 @@ async def imp_final_vote(context, chat, g):
         rows = [
             [InlineKeyboardButton(
                 g["imp_names"][other],
-                callback_data=f"imp:vote:{chat}:{other}"
+                callback_data=f"imp:vote:{chat}:{g['id']}:{other}"
             )]
             for other in g["imp_players"] if other != uid
         ]
@@ -1458,9 +1790,9 @@ async def imp_final_vote(context, chat, g):
 
 async def whoami_new_round(context, chat, g):
     choices = [x for x in g["whoami_bank"] if x[0] not in g["whoami_used"]]
-    if not choices:
+    if g["whoami_round"] > 5 or not choices:
         board = sorted(g["whoami_scores"].items(), key=lambda x: x[1], reverse=True)
-        result = "\\n".join(
+        result = "\n".join(
             f"{i+1}. {g['whoami_names'][u]} — {v} pts"
             for i, (u, v) in enumerate(board)
         ) or "No scores yet."
@@ -1468,8 +1800,9 @@ async def whoami_new_round(context, chat, g):
         g["whoami_round_done"] = True
         await context.bot.send_message(
             chat_id=chat,
-            text="🏆 WHO AM I? — GAME OVER!\\n\\n" + result
+            text="🏆 WHO AM I? — GAME OVER!\n\n" + result
         )
+        games.pop(chat, None)
         return
 
     g["whoami_answer"], g["whoami_clues"], g["whoami_aliases"] = random.choice(choices)
@@ -1480,15 +1813,14 @@ async def whoami_new_round(context, chat, g):
     clue = g["whoami_clues"][0]
     msg = await context.bot.send_message(
         chat_id=chat,
-        text=f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/40\\n\\n"
-             f"🔍 {clue}\\n\\n"
-             "Everyone can guess freely! First correct answer wins 1 point."
+        text=f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/5\n\n"
+             f"🔍 {clue}\n\n"
+             "Joined players: first correct answer wins 1 point. Creator may skip this round.",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("⏭️ SKIP ROUND", callback_data="whoami:skip")
+        ]])
     )
     g["whoami_clue_id"] = msg.message_id
-
-
-async def whoami_next_hint(context, chat, g):
-    return
 
 
 async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1503,12 +1835,18 @@ async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
         guess = "".join(c for c in msg.text.lower() if c.isalnum())
         answers = [g["whoami_answer"].lower()] + g["whoami_aliases"]
         answers = ["".join(c for c in x.lower() if c.isalnum()) for x in answers]
+        if uid not in g["whoami_players"]:
+            return
         if guess in answers:
+            try:
+                await context.bot.edit_message_reply_markup(chat_id=chat, message_id=g["whoami_clue_id"], reply_markup=None)
+            except Exception:
+                pass
             g["whoami_scores"][uid] = g["whoami_scores"].get(uid, 0) + 1
             winner = g["whoami_names"].get(uid, msg.from_user.first_name)
             await msg.reply_text(
-                f"✅ Correct! {winner} gets 1 point.\\n"
-                f"🎯 Answer: {g['whoami_answer']}\\n"
+                f"✅ Correct! {winner} gets 1 point.\n"
+                f"🎯 Answer: {g['whoami_answer']}\n"
                 "➡️ Next question coming up!"
             )
             g["whoami_round"] += 1
@@ -1542,6 +1880,8 @@ async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     prompt_id = g["td_prompt_id"]
+    if not msg.reply_to_message or msg.reply_to_message.message_id != prompt_id:
+        return
 
     try:
         await context.bot.edit_message_reply_markup(
@@ -1565,6 +1905,7 @@ async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ])
     )
     g["td_panel_id"] = panel.message_id
+    g["message"] = panel.message_id
 
 
 async def end_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1580,20 +1921,28 @@ async def end_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("No active match to end.")
         return
 
-    allowed = user.id in (
+    allowed_ids = {
         g.get("creator"), g.get("x"), g.get("o"),
-        g.get("p1"), g.get("p2")
-    )
+        g.get("p1"), g.get("p2"), g.get("owner")
+    }
+    for key in ("players", "td_players", "whoami_players", "imp_players", "bs_players"):
+        allowed_ids.update(g.get(key, []))
+    allowed = user.id in allowed_ids
 
     if not allowed:
-        member = await context.bot.get_chat_member(chat.id, user.id)
-        allowed = member.status in ("administrator", "creator")
+        try:
+            member = await context.bot.get_chat_member(chat.id, user.id)
+            allowed = member.status in ("administrator", "creator")
+        except Exception:
+            allowed = False
 
     if not allowed:
         await update.message.reply_text("Only the match creator, players, or group admins can end this match.")
         return
 
     games.pop(chat.id, None)
+    if g.get("id"):
+        arena_rooms.pop(g["id"], None)
     await update.message.reply_text("🛑 MATCH ENDED!\n\nA new match can be started with /ayoo.")
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1607,7 +1956,10 @@ def verify_telegram_init_data(init_data, bot_token):
     if not init_data or not bot_token:
         return None
     try:
-        fields = dict(parse_qsl(init_data, keep_blank_values=True))
+        pairs = parse_qsl(init_data, keep_blank_values=True)
+        if len({key for key, _ in pairs}) != len(pairs):
+            return None
+        fields = dict(pairs)
         received_hash = fields.pop("hash", None)
         if not received_hash:
             return None
@@ -1724,6 +2076,12 @@ async def arena_choice(request):
     except Exception:
         return web.json_response(
             {"error": "Invalid JSON."}, status=400, headers=CORS_HEADERS
+        )
+
+    if not isinstance(data, dict):
+        return web.json_response(
+            {"error": "JSON body must be an object."}, status=400,
+            headers=CORS_HEADERS
         )
 
     room_id = str(data.get("room", ""))
