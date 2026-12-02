@@ -20,70 +20,6 @@ streaks = {}
 arena_rooms = {}
 
 
-def sudoku_new_game(difficulty):
-    bands = random.sample(range(3), 3)
-    stacks = random.sample(range(3), 3)
-    rows = [b*3+r for b in bands for r in random.sample(range(3), 3)]
-    cols = [b*3+c for b in stacks for c in random.sample(range(3), 3)]
-    digits = random.sample(range(1, 10), 9)
-    solution = [[digits[(r*3+r//3+c) % 9] for c in cols] for r in rows]
-    board = [row[:] for row in solution]
-    blanks = {"easy": 35, "medium": 45, "hard": 52}[difficulty]
-    for i in random.sample(range(81), blanks):
-        board[i//9][i%9] = 0
-    return {
-        "difficulty": difficulty, "board": board, "solution": solution,
-        "given": {r*9+c for r in range(9) for c in range(9) if board[r][c]},
-        "selected": None, "mistakes": 0, "hints_left": 3,
-        "started": time.time(), "solved": False
-    }
-
-
-def sudoku_keyboard(g):
-    rows = []
-    for r in range(9):
-        for block in range(3):
-            row = []
-            for c in range(block * 3, block * 3 + 3):
-                i = r * 9 + c
-                value = g["board"][r][c]
-                label = str(value) if value else ("🔹" if g["selected"] == i else "·")
-                row.append(InlineKeyboardButton(label, callback_data=f"sdk:c:{i}"))
-            rows.append(row)
-
-    for start in (1, 4, 7):
-        rows.append([
-            InlineKeyboardButton(str(n), callback_data=f"sdk:n:{n}")
-            for n in range(start, start + 3)
-        ])
-
-    rows.append([
-        InlineKeyboardButton(f"💡 HINT ({g['hints_left']})", callback_data="sdk:hint"),
-        InlineKeyboardButton("🔄 NEW GAME", callback_data="sdk:restart")
-    ])
-    return InlineKeyboardMarkup(rows)
-
-
-def sudoku_text(g):
-    lines = []
-    for r, row in enumerate(g["board"]):
-        cells = [str(x) if x else "·" for x in row]
-        lines.append(" ".join(cells[:3])+" │ "+" ".join(cells[3:6])+" │ "+" ".join(cells[6:]))
-        if r in (2, 5):
-            lines.append("──────┼───────┼──────")
-    filled = sum(bool(x) for row in g["board"] for x in row)-len(g["given"])
-    elapsed = max(0, int(time.time()-g["started"]))
-    score = max(0, filled*10-g["mistakes"]*5-(3-g["hints_left"])*10)
-    status = "\n\n🏆 PUZZLE SOLVED!" if g["solved"] else ""
-    return (
-        f"🧩 SUDOKU — {g['difficulty'].upper()}\n"
-        "━━━━━━━━━━━━━━━━━━\n"+"\n".join(lines)+
-        f"\n\n❌ Mistakes: {g['mistakes']}  |  💡 Hints: {g['hints_left']}"
-        f"\n⭐ Score: {score}  |  ⏱ Time: {elapsed//60:02d}:{elapsed%60:02d}"
-        "\n\nTap an empty cell, then choose a number."+status
-    )
-
-
 def menu():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🎮 SINGLE PLAYER", callback_data="select:single_menu")],
@@ -92,7 +28,7 @@ def menu():
 
 def category_menu(single):
     items = (
-        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🧩 Sudoku","sudoku")]
+        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048")]
         if single else
         [("❌⭕ Tic-Tac-Toe","ttt"),("✊ Rock Paper Scissors","rps"),
          ("🔢 Number Guessing Battle","num"),("🔥 Truth or Dare","td"),
@@ -325,7 +261,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     name = q.from_user.first_name
 
     needs_manual_answer = (
-        q.data.startswith(("whoami:", "imp:", "td:", "bs:", "rpsmode:", "rpspoints:", "rps:", "mine:", "2048:", "sdk:", "numguess:", "select:"))
+        q.data.startswith(("whoami:", "imp:", "td:", "bs:", "rpsmode:", "rpspoints:", "rps:", "mine:", "2048:", "numguess:", "select:"))
         or q.data in ("arena:join", "rpsjoin", "numjoin", "join")
         or q.data.startswith("move:")
         or q.data in ("ludojoin", "ludostart", "ludoroll")
@@ -1067,9 +1003,6 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "imp_phase": "lobby"
             })
             text = "🕵️ IMPOSTOR\n\nJoin the game! At least 3 players are needed.\nEveryone must open the bot privately and press START before joining."
-        elif q.data == "select:sudoku":
-            g.update({"type": "sudoku_setup", "owner": uid})
-            text = "🧩 SUDOKU\n\nChoose difficulty. Mistakes are unlimited!"
         elif q.data == "select:mine":
             g.update({"type":"minesweeper","owner":uid,
                       "mines":set(random.sample(range(36),6)),
@@ -1097,13 +1030,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             await q.answer("Unknown game selection.", show_alert=True)
             return
-        if g["type"] == "sudoku_setup":
-            keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton("🟢 EASY", callback_data="sdk:d:easy")],
-                [InlineKeyboardButton("🟡 MEDIUM", callback_data="sdk:d:medium")],
-                [InlineKeyboardButton("🔴 HARD", callback_data="sdk:d:hard")]
-            ])
-        elif g["type"] == "rps_mode_setup":
+        if g["type"] == "rps_mode_setup":
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("👥 2 PLAYERS", callback_data="rpsmode:2")],
                 [InlineKeyboardButton("👥 3 PLAYERS", callback_data="rpsmode:3")]
@@ -1488,80 +1415,6 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 [InlineKeyboardButton("🎲 ROLL DICE", callback_data="ludoroll")]
             ])
         )
-        return
-
-    if q.data.startswith("sdk:"):
-        if not g or g.get("type") not in ("sudoku_setup", "sudoku") or uid != g.get("owner"):
-            await q.answer("This isn't your Sudoku game.", show_alert=True)
-            return
-        parts = q.data.split(":")
-        action = parts[1]
-        if action == "d":
-            if g.get("type") != "sudoku_setup" or len(parts) != 3 or parts[2] not in ("easy", "medium", "hard"):
-                await q.answer("Invalid difficulty.", show_alert=True)
-                return
-            g.update(sudoku_new_game(parts[2]))
-            g["type"] = "sudoku"
-            await q.answer("Puzzle ready!")
-        elif g.get("type") != "sudoku":
-            await q.answer("Choose a difficulty first.", show_alert=True)
-            return
-        elif action == "c":
-            try:
-                cell = int(parts[2])
-            except (ValueError, IndexError):
-                await q.answer("Invalid cell.", show_alert=True)
-                return
-            if cell not in range(81):
-                await q.answer("Invalid cell.", show_alert=True)
-                return
-            if cell in g["given"] or g["board"][cell//9][cell%9]:
-                await q.answer("That cell is already filled.", show_alert=True)
-                return
-            g["selected"] = cell
-            await q.answer("Cell selected")
-        elif action == "n":
-            if len(parts) != 3 or not parts[2].isdigit() or int(parts[2]) not in range(1, 10):
-                await q.answer("Invalid number.", show_alert=True)
-                return
-            cell = g.get("selected")
-            if cell is None:
-                await q.answer("Tap an empty cell first.", show_alert=True)
-                return
-            r, c = divmod(cell, 9)
-            digit = int(parts[2])
-            if digit != g["solution"][r][c]:
-                g["mistakes"] += 1
-                await q.answer(f"Not quite! Mistakes: {g['mistakes']}", show_alert=True)
-            else:
-                g["board"][r][c] = digit
-                g["selected"] = None
-                g["solved"] = all(g["board"][rr][cc] == g["solution"][rr][cc] for rr in range(9) for cc in range(9))
-                await q.answer("Correct!" if not g["solved"] else "Puzzle solved!")
-        elif action == "hint":
-            if g["hints_left"] <= 0:
-                await q.answer("No hints left!", show_alert=True)
-                return
-            empty = [(r, c) for r in range(9) for c in range(9) if not g["board"][r][c]]
-            if not empty:
-                await q.answer("No empty cells.")
-                return
-            r, c = random.choice(empty)
-            g["board"][r][c] = g["solution"][r][c]
-            g["hints_left"] -= 1
-            g["selected"] = None
-            g["solved"] = all(g["board"][rr][cc] == g["solution"][rr][cc] for rr in range(9) for cc in range(9))
-            await q.answer("A correct number was revealed!")
-        elif action == "restart":
-            g.update(sudoku_new_game(g["difficulty"]))
-            await q.answer("New puzzle started!")
-        else:
-            await q.answer("Unknown Sudoku action.", show_alert=True)
-            return
-        markup = sudoku_keyboard(g) if not g.get("solved") else InlineKeyboardMarkup([
-            [InlineKeyboardButton("🔄 PLAY AGAIN", callback_data="sdk:restart")]
-        ])
-        await q.edit_message_text(sudoku_text(g), reply_markup=markup)
         return
 
     if q.data.startswith("mine:"):
