@@ -42,15 +42,21 @@ def sudoku_new_game(difficulty):
 def sudoku_keyboard(g):
     rows = []
     for r in range(9):
-        row = []
-        for c in range(9):
-            i = r*9+c
-            value = g["board"][r][c]
-            label = str(value) if value else ("🔹" if g["selected"] == i else "·")
-            row.append(InlineKeyboardButton(label, callback_data=f"sdk:c:{i}"))
-        rows.append(row)
+        for block in range(3):
+            row = []
+            for c in range(block * 3, block * 3 + 3):
+                i = r * 9 + c
+                value = g["board"][r][c]
+                label = str(value) if value else ("🔹" if g["selected"] == i else "·")
+                row.append(InlineKeyboardButton(label, callback_data=f"sdk:c:{i}"))
+            rows.append(row)
+
     for start in (1, 4, 7):
-        rows.append([InlineKeyboardButton(str(n), callback_data=f"sdk:n:{n}") for n in range(start, start+3)])
+        rows.append([
+            InlineKeyboardButton(str(n), callback_data=f"sdk:n:{n}")
+            for n in range(start, start + 3)
+        ])
+
     rows.append([
         InlineKeyboardButton(f"💡 HINT ({g['hints_left']})", callback_data="sdk:hint"),
         InlineKeyboardButton("🔄 NEW GAME", callback_data="sdk:restart")
