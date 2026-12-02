@@ -28,7 +28,7 @@ def menu():
 
 def category_menu(single):
     items = (
-        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048")]
+        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🎮 XO ARCADE","arcade")]
         if single else
         [("❌⭕ Tic-Tac-Toe","ttt"),("✊ Rock Paper Scissors","rps"),
          ("🔢 Number Guessing Battle","num"),("🔥 Truth or Dare","td"),
@@ -2175,6 +2175,24 @@ async def stop_webserver(app):
         await runner.cleanup()
 
 
+async def open_arcade(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    uid = q.from_user.id
+    try:
+        await context.bot.send_message(
+            chat_id=uid,
+            text="🎮 XO ARCADE\\n\\nOpen the Mini App and choose Dino Run, Tetris or Flappy Bird!",
+            reply_markup=ReplyKeyboardMarkup([[
+                KeyboardButton(
+                    "🚀 OPEN XO ARCADE",
+                    web_app=WebAppInfo(url="https://ashishk3709-svg.github.io/xo-group-bot/arcade.html")
+                )
+            ]], resize_keyboard=True, one_time_keyboard=True)
+        )
+        await q.answer("Arcade link sent to your private chat!")
+    except Exception:
+        await q.answer("Open the bot privately and press START first, then try again.", show_alert=True)
+
 def main():
     token = os.getenv("XO_TOKEN")
     if not token:
@@ -2184,6 +2202,7 @@ def main():
     app.add_handler(CommandHandler("ayoo", play))
     app.add_handler(CommandHandler("end", end_game))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, td_reply))
+    app.add_handler(CallbackQueryHandler(open_arcade, pattern="^select:arcade$"))
     app.add_handler(CallbackQueryHandler(buttons))
     print("XO GROUP BOT IS RUNNING!")
     app.run_polling()

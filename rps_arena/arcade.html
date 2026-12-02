@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#10172b"><title>XO Arcade</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box;touch-action:manipulation}body{margin:0;background:linear-gradient(145deg,#10172b,#202c4a);color:#fff;font:16px system-ui;min-height:100vh;padding:16px}
+main{max-width:520px;margin:auto}h1{text-align:center;color:#8cecff;margin:8px 0 3px}.sub{text-align:center;color:#aab8d2;font-size:12px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:18px 0}button{border:1px solid #52658a;background:#263653;color:white;border-radius:13px;padding:12px 7px;font-weight:700;font-size:14px}
+button.active{background:#087e9e;border-color:#7beaff}.panel{background:#17233b;border:1px solid #3a4e70;border-radius:20px;padding:14px;text-align:center}
+canvas{display:block;width:100%;height:auto;background:#0b1222;border-radius:13px;max-height:56vh}
+#info{color:#b9c9e6;min-height:26px;margin:9px 0}.controls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px}.controls button{min-width:62px;font-size:17px}
+#start{background:#087e9e;margin-top:10px;width:100%;padding:14px}.stats{display:flex;justify-content:space-around;color:#9fb2d2;font-size:13px;margin:9px 0}.stats b{color:#fff;font-size:18px}
+</style></head><body><main>
+<h1>🎮 XO ARCADE</h1><div class="sub">THREE CLASSIC-STYLE GAMES • MADE FOR MOBILE</div>
+<nav><button class="active" data-game="dino">🦖 DINO</button><button data-game="tetris">🧱 TETRIS</button><button data-game="flappy">🐤 FLAPPY</button></nav>
+<section class="panel"><div class="stats"><span>SCORE<br><b id="score">0</b></span><span>BEST<br><b id="best">0</b></span><span>MODE<br><b id="mode">DINO RUN</b></span></div>
+<canvas id="c" width="480" height="300"></canvas><div id="info">Tap START, then tap the game area to play.</div>
+<button id="start">▶ START GAME</button><div class="controls" id="controls"></div></section>
+<p class="sub">Your personal bests are saved on this device.</p></main>
+<script>
+(()=> {
+const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();tg?.setHeaderColor?.("#10172b");tg?.setBackgroundColor?.("#10172b");
+const c=document.querySelector("#c"),x=c.getContext("2d"),$=id=>document.getElementById(id);
+let game="dino",running=false,score=0,best=0,last=0,raf=0,state={},keys={};
+const names={dino:"DINO RUN",tetris:"TETRIS",flappy:"FLAPPY BIRD"};
+const colors=["#55d6e8","#f5c451","#ef7188","#8f8cff","#70d69b","#ff9e59","#b5d7ff"];
+function saved(){return +(localStorage.getItem("xo_arcade_"+game)||0)}
+function hud(){ $("score").textContent=Math.floor(score);$("best").textContent=saved();$("mode").textContent=names[game]}
+function best(){let n=Math.floor(score);if(n>saved())localStorage.setItem("xo_arcade_"+game,n);hud()}
+function say(s){$("info").textContent=s}
+function clear(){x.clearRect(0,0,480,300);x.fillStyle="#0b1222";x.fillRect(0,0,480,300)}
+function line(y){x.strokeStyle="#40516e";x.beginPath();x.moveTo(0,y);x.lineTo(480,y);x.stroke()}
+function stop(msg){running=false;best();say(msg+" • Tap START to play again.");$("start").textContent="↻ PLAY AGAIN"}
+function setup(){
+ cancelAnimationFrame(raf);running=false;score=0;hud();clear();$("start").textContent="▶ START GAME";
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.game===game));
+ $("controls").replaceChildren();
+ const add=(label,fn)=>{let b=document.createElement("button");b.textContent=label;b.onpointerdown=e=>{e.preventDefault();fn()};$("controls").append(b)};
+ if(game==="dino"){state={y:0,vy:0,obs:[],tick:0};add("⬆ JUMP",jump);say("Jump over the obstacles. Tap the screen or JUMP.");}
+ if(game==="flappy"){state={y:140,vy:0,pipes:[],tick:0};add("⬆ FLAP",flap);say("Tap to flap and pass through the gaps.");}
+ if(game==="tetris"){state={grid:Array.from({length:20},()=>Array(10).fill(0)),piece:null,px:3,py:0,tick:0,drop:0};newPiece();add("◀",()=>move(-1));add("↻",rotate);add("▶",()=>move(1));add("⬇",()=>{state.drop=0;stepPiece()});say("Move, rotate and drop blocks. Clear rows to score.");}
+ draw();
+}
+function start(){setup();running=true;$("start").textContent="↻ RESTART";last=0;raf=requestAnimationFrame(loop)}
+function jump(){if(!running||game!=="dino")return;if(state.y>=-1)state.vy=-10}
+function flap(){if(!running||game!=="flappy")return;state.vy=-5.3}
+function move(d){if(!running||game!=="tetris")return;state.px+=d;if(!valid(state.px,state.py,state.piece))state.px-=d;draw()}
+const shapes=[[[1,1,1,1]],[[1,1],[1,1]],[[0,1,0],[1,1,1]],[[1,0,0],[1,1,1]],[[0,0,1],[1,1,1]],[[1,1,0],[0,1,1]],[[0,1,1],[1,1,0]]];
+function newPiece(){state.piece=shapes[Math.random()*shapes.length|0].map(r=>r.slice());state.px=3;state.py=0;if(!valid(state.px,state.py,state.piece))stop("Game over")}
+function valid(px,py,p){return p.every((r,dy)=>r.every((v,dx)=>!v||(px+dx>=0&&px+dx<10&&py+dy<20&&(py+dy<0||!state.grid[py+dy][px+dx]))))}
+function rotate(){if(!running||game!=="tetris")return;let p=state.piece[0].map((_,i)=>state.piece.map(r=>r[i]).reverse());if(valid(state.px,state.py,p))state.piece=p;draw()}
+function stepPiece(){if(!valid(state.px,state.py+1,state.piece)){state.piece.forEach((r,dy)=>r.forEach((v,dx)=>{if(v&&state.py+dy>=0)state.grid[state.py+dy][state.px+dx]=1}));let before=state.grid.length;state.grid=state.grid.filter(r=>r.some(v=>!v));let cleared=20-state.grid.length;while(state.grid.length<20)state.grid.unshift(Array(10).fill(0));score+=cleared*100+(cleared===4?200:0);if(state.grid.length!==before){}newPiece()}else state.py++}
+function update(dt){
+ if(game==="dino"){state.tick+=dt;state.vy+=.48*dt;state.y=Math.min(0,state.y+state.vy*dt);if(state.y===0)state.vy=0;if(Math.random()<.018*dt)state.obs.push({x:500,w:18+Math.random()*15,h:25+Math.random()*28});state.obs.forEach(o=>o.x-=4.2*dt);state.obs=state.obs.filter(o=>o.x>-40);score+=dt*1.8;for(let o of state.obs)if(o.x<83&&o.x+o.w>48&&state.y>-o.h+5){stop("Dino bumped an obstacle!");break}}
+ if(game==="flappy"){state.tick+=dt;state.vy+=.25*dt;state.y+=state.vy*dt;if(state.tick>70&&state.tick%85<dt){state.pipes.push({x:500,g:75+Math.random()*125,passed:false})}state.pipes.forEach(p=>p.x-=2.8*dt);state.pipes=state.pipes.filter(p=>p.x>-60);if(state.y<0||state.y>280)stop("Bird out of bounds!");for(let p of state.pipes){if(70>p.x-20&&70<p.x+55&&(state.y<p.g-48||state.y>p.g+48))stop("Pipe collision!");if(!p.passed&&p.x<50){p.passed=true;score+=1}}}
+ if(game==="tetris"){state.drop+=dt;if(state.drop>Math.max(5,28-score/90)){state.drop=0;stepPiece()}}
+ hud();
+}
+function draw(){
+ clear();
+ if(game==="dino"){line(245);x.fillStyle="#8cecff";x.fillRect(52,220+state.y,28,25);x.fillStyle="#f5c451";state.obs.forEach(o=>x.fillRect(o.x,245-o.h,o.w,o.h));x.fillStyle="#c4d4ef";x.font="14px system-ui";x.fillText("RUN!",15,25)}
+ if(game==="flappy"){x.fillStyle="#8cecff";x.beginPath();x.arc(70,state.y,13,0,Math.PI*2);x.fill();x.fillStyle="#70d69b";state.pipes.forEach(p=>{x.fillRect(p.x,0,55,p.g-48);x.fillRect(p.x,p.g+48,55,300)});x.fillStyle="#c4d4ef";x.font="14px system-ui";x.fillText("FLAP!",15,25)}
+ if(game==="tetris"){let g=state.grid||Array.from({length:20},()=>Array(10).fill(0)),s=14,ox=170,oy=10;x.strokeStyle="#263752";for(let r=0;r<20;r++)for(let col=0;col<10;col++){x.strokeRect(ox+col*s,oy+r*s,s,s);if(g[r][col]){x.fillStyle="#55d6e8";x.fillRect(ox+col*s+1,oy+r*s+1,s-2,s-2)}}if(state.piece)state.piece.forEach((r,dy)=>r.forEach((v,dx)=>{if(v){x.fillStyle=colors[2];x.fillRect(ox+(state.px+dx)*s+1,oy+(state.py+dy)*s+1,s-2,s-2)}}))}
+}
+function loop(t){if(!running)return;let dt=Math.min(2,(t-last)/16.67||1);last=t;update(dt);draw();if(running)raf=requestAnimationFrame(loop)}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{game=b.dataset.game;setup()});
+$("start").onclick=start;
+c.addEventListener("pointerdown",e=>{if(!running)return;e.preventDefault();if(game==="dino")jump();if(game==="flappy")flap();});
+window.addEventListener("keydown",e=>{if(e.repeat)return;if(e.code==="Space"||e.code==="ArrowUp"){e.preventDefault();if(game==="dino")jump();if(game==="flappy")flap()}if(game==="tetris"&&e.code==="ArrowLeft")move(-1);if(game==="tetris"&&e.code==="ArrowRight")move(1);if(game==="tetris"&&e.code==="ArrowUp")rotate();if(game==="tetris"&&e.code==="ArrowDown")stepPiece()});
+setup();
+})();
+</script></body></html>
