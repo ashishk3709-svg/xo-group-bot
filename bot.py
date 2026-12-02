@@ -2177,21 +2177,21 @@ async def stop_webserver(app):
 
 async def open_arcade(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
-    uid = q.from_user.id
-    try:
-        await context.bot.send_message(
-            chat_id=uid,
-            text="🎮 XO ARCADE\\n\\nOpen the Mini App and choose Dino Run, Tetris or Flappy Bird!",
-            reply_markup=ReplyKeyboardMarkup([[
-                KeyboardButton(
-                    "🚀 OPEN XO ARCADE",
-                    web_app=WebAppInfo(url="https://ashishk3709-svg.github.io/xo-group-bot/arcade.html")
-                )
-            ]], resize_keyboard=True, one_time_keyboard=True)
-        )
-        await q.answer("Arcade link sent to your private chat!")
-    except Exception:
-        await q.answer("Open the bot privately and press START first, then try again.", show_alert=True)
+    await q.answer()
+    if not q.message:
+        return
+    await q.message.reply_text(
+        "🎮 XO ARCADE\n\n"
+        "Choose your game: Dino Run, Tetris or Flappy Bird.\n"
+        "Tap the button below to open the arcade!",
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton(
+                "🚀 OPEN XO ARCADE",
+                url="https://ashishk3709-svg.github.io/xo-group-bot/arcade.html"
+            )
+        ]])
+    )
+
 
 def main():
     token = os.getenv("XO_TOKEN")
