@@ -1663,6 +1663,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if g["x"] == uid:
             await q.answer("Waiting for another player!", show_alert=True)
             return
+        print(f"TTT JOIN DEBUG: chat={chat}, uid={uid}, x={g['x']}, o={g['o']}, game={g['id']}")
         if g["o"] is not None:
             await q.answer("Match is full!", show_alert=True)
             return
