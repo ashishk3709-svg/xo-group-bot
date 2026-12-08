@@ -1899,6 +1899,50 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+
+    if not message or not message.reply_to_message or not chat or not user:
+        return
+
+    g = games.get(chat.id)
+    if not g or g.get("type") != "td" or not g.get("td_started"):
+        return
+
+    if message.reply_to_message.message_id != g.get("td_prompt_id"):
+        return
+
+    players = g.get("td_players", [])
+    if not players:
+        return
+
+    turn = g.get("td_turn", 0)
+    if turn >= len(players) or players[turn] != user.id:
+        return
+
+    g["td_prompt_id"] = None
+    g["td_turn"] = (turn + 1) % len(players)
+    next_player = players[g["td_turn"]]
+
+    await context.bot.edit_message_text(
+        chat_id=chat.id,
+        message_id=g["td_panel_id"],
+        text=(
+            f"✅ Answer received from {g['td_names'].get(user.id, 'Player')}!\n\n"
+            f"🔥 {g['td_names'].get(next_player, 'Next player')}'s turn. "
+            "Choose Truth or Dare."
+        ),
+        reply_markup=InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("💚 TRUTH", callback_data="td:truth"),
+                InlineKeyboardButton("❤️ DARE", callback_data="td:dare")
+            ]
+        ])
+    )
+
+
 async def end_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     user = update.effective_user
