@@ -5,6 +5,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 from telegram import InputMediaPhoto, WebAppInfo
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
+from telegram.error import BadRequest
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
 
 
@@ -2196,6 +2197,16 @@ async def open_arcade(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def telegram_error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    error = context.error
+    if isinstance(error, BadRequest) and "Message is not modified" in str(error):
+        return
+
+    import traceback
+    print("Unhandled bot error:")
+    traceback.print_exception(type(error), error, error.__traceback__)
+
+
 def main():
     token = os.getenv("XO_TOKEN")
     if not token:
@@ -2207,6 +2218,7 @@ def main():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, td_reply))
     app.add_handler(CallbackQueryHandler(open_arcade, pattern="^select:arcade$"))
     app.add_handler(CallbackQueryHandler(buttons))
+    app.add_error_handler(telegram_error_handler)
     print("XO GROUP BOT IS RUNNING!")
     app.run_polling()
 
