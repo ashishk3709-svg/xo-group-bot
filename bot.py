@@ -1684,22 +1684,42 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if q.data.startswith("move:"):
-        if not g:
-            await q.answer("Match ended!", show_alert=True)
+        if not g or g.get("type") != "ttt":
+            await q.answer("Match ended or unavailable!", show_alert=True)
             return
-        _, gid, index = q.data.split(":")
-        if gid != g["id"] or uid != g["turn"]:
+
+        try:
+            _, gid, index = q.data.split(":")
+            index = int(index)
+        except (ValueError, TypeError):
+            await q.answer("Invalid move!", show_alert=True)
+            return
+
+        if gid != g.get("id"):
+            await q.answer("This is an old game board!", show_alert=True)
+            return
+
+        if g.get("x") is None or g.get("o") is None or g.get("turn") is None:
+            await q.answer("Both players must join first!", show_alert=True)
+            return
+
+        if uid not in (g["x"], g["o"]):
+            await q.answer("You are not playing this match!", show_alert=True)
+            return
+
+        if uid != g["turn"]:
             await q.answer("Not your turn!", show_alert=True)
             return
-        index = int(index)
+
         if index not in range(9):
             await q.answer("Invalid square.", show_alert=True)
             return
+
         if g["b"][index]:
             await q.answer("Square occupied!", show_alert=True)
             return
-        await q.answer()
 
+        await q.answer()
         mark = "❌" if uid == g["x"] else "⭕"
         g["b"][index] = mark
         win = check(g["b"])
@@ -1713,201 +1733,24 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 streaks[winner_id] = streaks.get(winner_id, 0) + 1
                 streaks[loser_id] = 0
                 result = (
-                    f"🏆 {g['names'][winner_id]} WINS!\n"
-                    f"🔥 Winning streak: {streaks[winner_id]}\n"
+                    f"🏆 {g['names'][winner_id]} WINS!\\n"
+                    f"🔥 Winning streak: {streaks[winner_id]}\\n"
                     f"💔 {g['names'][loser_id]} streak: 0"
                 )
+
             games.pop(chat, None)
             await q.edit_message_text(
-                f"🎮 XO MATCH FINISHED\n\n{result}\n\nStart another match with /ayoo"
+                f"🎮 XO MATCH FINISHED\\n\\n{result}\\n\\nStart another match with /ayoo"
             )
             return
 
         g["turn"] = g["o"] if uid == g["x"] else g["x"]
         symbol = "❌" if g["turn"] == g["x"] else "⭕"
         await q.edit_message_text(
-            f"🎮 XO ARENA\n\n❌ {g['names'][g['x']]}\n⭕ {g['names'][g['o']]}\n\n{symbol} YOUR TURN!",
+            f"🎮 XO ARENA\\n\\n❌ {g['names'][g['x']]}\\n⭕ {g['names'][g['o']]}\\n\\n{symbol} YOUR TURN!",
             reply_markup=board(g)
         )
-
-
-
-
-IMPOSTOR_WORDS = [
-    "PIZZA", "AIRPORT", "ELEPHANT", "GUITAR", "RAINBOW",
-    "HOSPITAL", "CHOCOLATE", "BASKETBALL", "WATERFALL",
-    "LIBRARY", "TELEPHONE", "BUTTERFLY", "MOUNTAIN",
-    "SANDWICH", "UMBRELLA", "DOLPHIN", "CINEMA",
-    "BACKPACK", "VOLCANO", "KEYBOARD", "ICE CREAM",
-    "FOOTBALL", "SUNFLOWER", "HELICOPTER", "MUSEUM"
-]
-
-async def imp_hint_round(context, chat, g):
-    g["imp_round"] = g.get("imp_round", 0) + 1
-    g["imp_phase"] = "hints"
-    g["imp_hints"] = {}
-    await context.bot.send_message(
-        chat,
-        f"🕵️ IMPOSTOR — HINT ROUND {g['imp_round']}\n\n"
-        "Everyone must send one hint in this group. "
-        "Do NOT reveal the secret word!"
-    )
-
-async def imp_skip_vote(context, chat, g):
-    g["imp_phase"] = "skip"
-    g["imp_skip_votes"] = {}
-    await context.bot.send_message(
-        chat, "🗳️ Everyone has given a hint. Private SKIP voting has started!"
-    )
-    kb = InlineKeyboardMarkup([
-        [InlineKeyboardButton("⏭️ SKIP — another hint", callback_data=f"imp:skip:{chat}:{g['id']}:yes")],
-        [InlineKeyboardButton("➡️ CONTINUE — final vote", callback_data=f"imp:skip:{chat}:{g['id']}:no")]
-    ])
-    for uid in g["imp_players"]:
-        await context.bot.send_message(
-            uid, "🗳️ SKIP VOTE\nShould everyone give another hint?", reply_markup=kb
-        )
-
-async def imp_final_vote(context, chat, g):
-    g["imp_phase"] = "vote"
-    g["imp_votes"] = {}
-    await context.bot.send_message(
-        chat, "🔍 FINAL VOTING! Check your private bot messages and vote for the suspected impostor."
-    )
-    for uid in g["imp_players"]:
-        rows = [
-            [InlineKeyboardButton(
-                g["imp_names"][other],
-                callback_data=f"imp:vote:{chat}:{g['id']}:{other}"
-            )]
-            for other in g["imp_players"] if other != uid
-        ]
-        await context.bot.send_message(
-            uid, "🗳️ FINAL VOTE\nWho is the impostor?",
-            reply_markup=InlineKeyboardMarkup(rows)
-        )
-
-async def whoami_new_round(context, chat, g):
-    choices = [x for x in g["whoami_bank"] if x[0] not in g["whoami_used"]]
-    if g["whoami_round"] > 5 or not choices:
-        board = sorted(g["whoami_scores"].items(), key=lambda x: x[1], reverse=True)
-        result = "\n".join(
-            f"{i+1}. {g['whoami_names'][u]} — {v} pts"
-            for i, (u, v) in enumerate(board)
-        ) or "No scores yet."
-        g["whoami_started"] = False
-        g["whoami_round_done"] = True
-        await context.bot.send_message(
-            chat_id=chat,
-            text="🏆 WHO AM I? — GAME OVER!\n\n" + result
-        )
-        games.pop(chat, None)
         return
-
-    g["whoami_answer"], g["whoami_clues"], g["whoami_aliases"] = random.choice(choices)
-    g["whoami_used"].append(g["whoami_answer"])
-    g["whoami_guessed"] = []
-    g["whoami_round_done"] = False
-
-    g["whoami_hint_index"] = 0
-    clue = g["whoami_clues"][0]
-    msg = await context.bot.send_message(
-        chat_id=chat,
-        text=f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/5\n\n"
-             f"🔍 {clue}\n\n"
-             "Joined players: first correct answer wins 1 point. Creator may skip this round.",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("💡 NEXT HINT", callback_data="whoami:hint")],
-            [InlineKeyboardButton("⏭️ SKIP ROUND", callback_data="whoami:skip")]
-        ])
-    )
-    g["whoami_clue_id"] = msg.message_id
-
-
-async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = update.effective_message
-    if not msg or not msg.text or not msg.from_user:
-        return
-
-    chat = update.effective_chat.id
-    uid = msg.from_user.id
-    g = games.get(chat)
-    if g and g.get("type")=="whoami" and g.get("whoami_started") and not g.get("whoami_round_done"):
-        guess = "".join(c for c in msg.text.lower() if c.isalnum())
-        answers = [g["whoami_answer"].lower()] + g["whoami_aliases"]
-        answers = ["".join(c for c in x.lower() if c.isalnum()) for x in answers]
-        if uid not in g["whoami_players"]:
-            return
-        if guess in answers:
-            try:
-                await context.bot.edit_message_reply_markup(chat_id=chat, message_id=g["whoami_clue_id"], reply_markup=None)
-            except Exception:
-                pass
-            g["whoami_scores"][uid] = g["whoami_scores"].get(uid, 0) + 1
-            winner = g["whoami_names"].get(uid, msg.from_user.first_name)
-            await msg.reply_text(
-                f"✅ Correct! {winner} gets 1 point.\n"
-                f"🎯 Answer: {g['whoami_answer']}\n"
-                "➡️ Next question coming up!"
-            )
-            g["whoami_round"] += 1
-            await whoami_new_round(context, chat, g)
-        return
-
-    if g and g.get("type") == "impostor":
-        if g.get("imp_phase") != "hints" or uid not in g["imp_players"]:
-            return
-        if uid in g["imp_hints"]:
-            await msg.reply_text("✅ Your hint is already submitted. Wait for everyone!")
-            return
-        g["imp_hints"][uid] = msg.text.strip()
-        await msg.reply_text(
-            f"💬 Hint received from {g['imp_names'][uid]} "
-            f"({len(g['imp_hints'])}/{len(g['imp_players'])})."
-        )
-        if len(g["imp_hints"]) == len(g["imp_players"]):
-            await imp_skip_vote(context, chat, g)
-        return
-
-    if not g or g.get("type") != "td" or not g.get("td_started"):
-        return
-
-    players = g["td_players"]
-    if not players or g.get("td_prompt_id") is None:
-        return
-
-    uid = msg.from_user.id
-    if uid != players[g["td_turn"]]:
-        return
-
-    prompt_id = g["td_prompt_id"]
-    if not msg.reply_to_message or msg.reply_to_message.message_id != prompt_id:
-        return
-
-    try:
-        await context.bot.edit_message_reply_markup(
-            chat_id=chat, message_id=prompt_id, reply_markup=None
-        )
-    except Exception as e:
-        print(f"TD markup update: {e}")
-
-    g["td_prompt_id"] = None
-    g["td_turn"] = (g["td_turn"] + 1) % len(players)
-    nxt = players[g["td_turn"]]
-
-    panel = await context.bot.send_message(
-        chat_id=chat,
-        text=f"✅ {g['td_names'][uid]} answered!\n\n"
-             f"🔥 {g['td_names'][nxt]}'s turn. Choose Truth or Dare.\n"
-             f"Skips left: {3-g['td_skips'][nxt]}",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("💚 TRUTH", callback_data="td:truth"),
-             InlineKeyboardButton("❤️ DARE", callback_data="td:dare")]
-        ])
-    )
-    g["td_panel_id"] = panel.message_id
-    g["message"] = panel.message_id
-
 
 async def end_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
