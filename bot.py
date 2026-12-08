@@ -29,7 +29,7 @@ def menu():
 
 def category_menu(single):
     items = (
-        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🎮 XO ARCADE","arcade")]
+        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🕵️ Detective Mystery","detective"),("🎮 XO ARCADE","arcade")]
         if single else
         [("❌⭕ Tic-Tac-Toe","ttt"),("✊ Rock Paper Scissors","rps"),
          ("🔢 Number Guessing Battle","num"),("🔥 Truth or Dare","td"),
@@ -248,6 +248,142 @@ async def battleship_update_private_board(context,g,uid):
             markup=battleship_place_keyboard(g,uid)
         await context.bot.edit_message_text(chat_id=uid,message_id=mid,text=text,reply_markup=markup)
 
+
+def detective_poster():
+    im = Image.new("RGB", (960, 540), (10, 17, 32))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((28, 28, 932, 512), radius=28, fill=(20, 32, 52), outline=(190, 151, 76), width=5)
+    d.text((75, 72), "XO INVESTIGATION UNIT", fill=(220, 184, 112))
+    d.text((75, 145), "CASE FILE 001", fill=(245, 245, 235))
+    d.text((75, 205), "THE MISSING SAPPHIRE", fill=(220, 184, 112))
+    d.line((75, 260, 885, 260), fill=(190, 151, 76), width=3)
+    d.text((75, 300), "THREE SUSPECTS. THREE CLUES.", fill=(235, 240, 248))
+    d.text((75, 350), "ONE PERSON IS LYING.", fill=(235, 240, 248))
+    d.ellipse((700, 290, 850, 440), outline=(220, 184, 112), width=12)
+    d.line((825, 420, 890, 485), fill=(220, 184, 112), width=18)
+    d.text((75, 445), "LOOK CLOSER. THINK CAREFULLY.", fill=(150, 180, 205))
+    out = BytesIO()
+    im.save(out, format="PNG")
+    out.seek(0)
+    out.name = "detective_case.png"
+    return out
+
+
+def detective_keyboard(g):
+    rows = []
+    if not g.get("solved"):
+        clues = [
+            ("🔍 Inspect the display case", 0),
+            ("🧤 Examine the curator's office", 1),
+            ("📖 Check the guard's logbook", 2),
+        ]
+        for label, idx in clues:
+            mark = "✅ " if idx in g.get("found", []) else ""
+            rows.append([InlineKeyboardButton(mark + label, callback_data=f"det:clue:{idx}")])
+        if len(g.get("found", [])) == 3:
+            rows.extend([
+                [InlineKeyboardButton("👤 Accuse Arjun - Butler", callback_data="det:accuse:0")],
+                [InlineKeyboardButton("👤 Accuse Mira - Curator", callback_data="det:accuse:1")],
+                [InlineKeyboardButton("👤 Accuse Dev - Guard", callback_data="det:accuse:2")],
+            ])
+    else:
+        rows.append([InlineKeyboardButton("🔄 Replay Case", callback_data="det:again")])
+    return InlineKeyboardMarkup(rows)
+
+
+def detective_intro():
+    return (
+        "🕵️ THE MISSING SAPPHIRE\n\n"
+        "A priceless sapphire has vanished from a locked gallery. "
+        "There are no signs of forced entry.\n\n"
+        "SUSPECTS\n"
+        "• Arjun - the butler\n"
+        "• Mira - the gallery curator\n"
+        "• Dev - the night guard\n\n"
+        "Investigate all three evidence locations. Then decide who took it."
+    )
+
+
+async def detective_callback(q, g, uid, context):
+    if not g or g.get("type") != "detective":
+        await q.answer("No active Detective case.", show_alert=True)
+        return
+    if uid != g.get("owner"):
+        await q.answer("This is the creator's solo investigation!", show_alert=True)
+        return
+
+    data = q.data.split(":")
+    if data[1] == "again":
+        g.update({"found": [], "solved": False})
+        await q.answer("New investigation started!")
+        await q.edit_message_text(detective_intro(), reply_markup=detective_keyboard(g))
+        return
+
+    if g.get("solved"):
+        await q.answer("This case is already closed.", show_alert=True)
+        return
+
+    if data[1] == "clue":
+        try:
+            idx = int(data[2])
+        except (ValueError, IndexError):
+            await q.answer("Invalid clue.", show_alert=True)
+            return
+        clues = [
+            "🔍 EVIDENCE 1 - THE DISPLAY CASE\nThe lock is intact. A spare gallery key was missing from the curator's office. Someone with access used a key, not force.",
+            "🧤 EVIDENCE 2 - THE CURATOR'S OFFICE\nBlue sealing-wax flakes are on Mira's sleeve. The spare key was sealed with the same unusual blue wax before it disappeared.",
+            "📖 EVIDENCE 3 - THE GUARD'S LOGBOOK\nDev recorded Mira entering the gallery at 9:10 PM. Mira claimed she had left at 8:30 PM. Arjun was serving guests during that visit.",
+        ]
+        if not 0 <= idx < len(clues):
+            await q.answer("Unknown clue.", show_alert=True)
+            return
+        if idx not in g["found"]:
+            g["found"].append(idx)
+        await q.answer("Evidence added to your notebook!")
+        text = detective_intro() + "\n\n" + "\n\n".join(clues[i] for i in g["found"])
+        if len(g["found"]) == 3:
+            text += "\n\n📋 All evidence collected. Who is guilty?"
+        else:
+            text += f"\n\n📁 Evidence collected: {len(g['found'])}/3"
+        await q.edit_message_text(text, reply_markup=detective_keyboard(g))
+        return
+
+    if data[1] == "accuse":
+        if len(g.get("found", [])) != 3:
+            await q.answer("Collect all three clues first!", show_alert=True)
+            return
+        try:
+            suspect = int(data[2])
+        except (ValueError, IndexError):
+            await q.answer("Invalid accusation.", show_alert=True)
+            return
+        if suspect not in (0, 1, 2):
+            await q.answer("Invalid suspect.", show_alert=True)
+            return
+        g["solved"] = True
+        if suspect == 1:
+            result = (
+                "🏆 CASE SOLVED!\n\n"
+                "Mira, the curator, took the sapphire.\n"
+                "The missing key, matching blue wax and her false timeline "
+                "all point to her. The evidence fits one explanation."
+            )
+        else:
+            names = ("Arjun", "Mira", "Dev")
+            result = (
+                "❌ WRONG ACCUSATION\n\n"
+                f"You accused {names[suspect]}, but the evidence points to Mira, the curator.\n"
+                "The missing key, blue wax and false timeline expose her."
+            )
+        await q.answer("Case closed!")
+        await q.edit_message_text(
+            detective_intro() + "\n\n" + result,
+            reply_markup=detective_keyboard(g)
+        )
+        return
+
+    await q.answer("Unknown action.", show_alert=True)
+
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     chat = q.message.chat_id
@@ -260,6 +396,10 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
     g = games.get(chat)
     name = q.from_user.first_name
+
+    if q.data.startswith("det:"):
+        await detective_callback(q, g, uid, context)
+        return
 
     needs_manual_answer = (
         q.data.startswith(("whoami:", "imp:", "td:", "bs:", "rpsmode:", "rpspoints:", "rps:", "mine:", "2048:", "numguess:", "select:"))
@@ -1009,6 +1149,9 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                       "mines":set(random.sample(range(36),6)),
                       "revealed":set(),"flags":set(),"mode":"open","over":False})
             text="💣 MINESWEEPER\n\nReveal safe tiles. Numbers show nearby mines. Switch to FLAG to mark suspected mines!"
+        elif q.data == "select:detective":
+            g.update({"type":"detective","owner":uid,"found":[],"solved":False})
+            text = detective_intro()
         elif q.data == "select:battleship":
             g.update({
                 "type": "battleship", "bs_players": [], "bs_names": {},
@@ -1085,6 +1228,8 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 [InlineKeyboardButton("🙋 JOIN BATTLESHIP", callback_data=f"bs:join:{g['id']}")],
                 [InlineKeyboardButton("▶️ START MATCH", callback_data=f"bs:start:{g['id']}")]
             ])
+        elif g["type"] == "detective":
+            keyboard = detective_keyboard(g)
         elif g["type"] == "2048":
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("⬆️", callback_data="2048:up")],
@@ -1097,6 +1242,8 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             keyboard = join_menu()
         await q.answer()
         await q.edit_message_text(text, reply_markup=keyboard)
+        if g.get("type") == "detective":
+            await q.message.reply_photo(photo=detective_poster(), caption="🕵️ CASE FILE 001 - THE MISSING SAPPHIRE")
         return
 
     if q.data.startswith("rpsmode:"):
