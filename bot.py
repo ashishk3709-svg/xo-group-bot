@@ -384,6 +384,59 @@ async def detective_callback(q, g, uid, context):
 
     await q.answer("Unknown action.", show_alert=True)
 
+async def imp_hint_round(context, chat, g):
+    g["imp_phase"] = "skip"
+    g["imp_skip_votes"] = {}
+    g["imp_round"] = g.get("imp_round", 0) + 1
+
+    await context.bot.send_message(
+        chat,
+        f"🕵️ IMPOSTOR — HINT ROUND {g['imp_round']}\n\n"
+        "Everyone give one hint about the secret word. "
+        "Do not reveal the exact word!\n\n"
+        "After the hints, vote privately whether to skip to another round."
+    )
+
+    keyboard = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("✅ Another round", callback_data=f"imp:skip:{chat}:{g['id']}:yes"),
+            InlineKeyboardButton("➡️ Final vote", callback_data=f"imp:skip:{chat}:{g['id']}:no")
+        ]
+    ])
+
+    for player in g["imp_players"]:
+        await context.bot.send_message(
+            player, "🗳️ HINT ROUND — PRIVATE VOTE",
+            reply_markup=keyboard
+        )
+
+
+async def imp_final_vote(context, chat, g):
+    g["imp_phase"] = "vote"
+    g["imp_votes"] = {}
+
+    await context.bot.send_message(
+        chat,
+        "🗳️ IMPOSTOR — FINAL VOTE\n\n"
+        "Discuss the hints and identify the impostor. "
+        "Everyone must vote privately."
+    )
+
+    for player in g["imp_players"]:
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton(
+                g["imp_names"][target],
+                callback_data=f"imp:vote:{chat}:{g['id']}:{target}"
+            )]
+            for target in g["imp_players"] if target != player
+        ])
+
+        await context.bot.send_message(
+            player, "🗳️ Who is the impostor? Choose privately:",
+            reply_markup=keyboard
+        )
+
+
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     chat = q.message.chat_id
@@ -898,20 +951,35 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
 
             g["imp_started"] = True
-            await q.answer("Game started!")
+            await q.answer("Sending secret roles...")
             g["imp_word"] = random.choice(IMPOSTOR_WORDS)
             previous = last_impostor.get(chat)
             eligible = [p for p in players if p != previous] or players
             g["imp_impostor"] = random.choice(eligible)
-            last_impostor[chat] = g["imp_impostor"]
 
+            failed = []
             for player in players:
                 if player == g["imp_impostor"]:
                     card = "🕵️ YOU ARE THE IMPOSTOR!\n\nYou have no secret word. Blend in using the hints!"
                 else:
                     card = f"🤫 YOUR SECRET WORD\n\n{g['imp_word']}\n\nDo not reveal it!"
-                await context.bot.send_message(player, card)
+                try:
+                    await context.bot.send_message(player, card)
+                except Exception:
+                    failed.append(g["imp_names"].get(player, str(player)))
 
+            if failed:
+                games.pop(chat, None)
+                await q.edit_message_text(
+                    "⚠️ IMPOSTOR GAME CANCELLED\n\n"
+                    "Telegram could not deliver every private role card.\n"
+                    f"Players affected: {', '.join(failed)}\n\n"
+                    "Please make sure everyone has opened the bot privately "
+                    "and pressed START. Then create a fresh game with /ayoo."
+                )
+                return
+
+            last_impostor[chat] = g["imp_impostor"]
             await q.edit_message_text(
                 f"🕵️ IMPOSTOR GAME STARTED!\n\n"
                 f"👥 Players: {len(players)}\n"
@@ -1141,7 +1209,8 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             g.update({
                 "type": "impostor", "imp_players": [],
                 "imp_names": {}, "imp_started": False,
-                "imp_phase": "lobby"
+                "imp_phase": "lobby", "imp_skip_votes": {},
+                "imp_votes": {}, "imp_round": 0
             })
             text = "🕵️ IMPOSTOR\n\nJoin the game! At least 3 players are needed.\nEveryone must open the bot privately and press START before joining."
         elif q.data == "select:mine":
