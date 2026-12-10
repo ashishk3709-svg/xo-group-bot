@@ -445,10 +445,18 @@ def detective_new_case(g):
 
 def detective_intro(g):
     c = g["case"]
-    suspects = "\\n".join(f"• {name}" for name in c["suspects"])
+    suspects = "\
+".join(f"• {name}" for name in c["suspects"])
     return (
-        f"🕵️ {c['title']}\\n\\n{c['story']}\\n\\n"
-        f"SUSPECTS\\n{suspects}\\n\\n"
+        f"🕵️ {c['title']}\
+\
+{c['story']}\
+\
+"
+        f"SUSPECTS\
+{suspects}\
+\
+"
         "Inspect all three evidence locations, then make your accusation."
     )
 
@@ -485,7 +493,9 @@ async def detective_callback(q, g, uid, context):
     if action == "end":
         g["ended"] = True
         await q.answer("Investigation ended.")
-        await q.edit_message_text("🕵️ DETECTIVE GAME OVER\\n\\nThanks for investigating!")
+        await q.edit_message_text("🕵️ DETECTIVE GAME OVER\
+\
+Thanks for investigating!")
         return
 
     if g.get("ended"):
@@ -516,15 +526,24 @@ async def detective_callback(q, g, uid, context):
             return
         if idx not in g["found"]:
             g["found"].append(idx)
-        evidence = "\\n\\n".join(
-            f"📌 EVIDENCE {i+1}\\n{g['case']['clues'][i]}"
+        evidence = "\
+\
+".join(
+            f"📌 EVIDENCE {i+1}\
+{g['case']['clues'][i]}"
             for i in g["found"]
         )
-        text = detective_intro(g) + "\\n\\n" + evidence
+        text = detective_intro(g) + "\
+\
+" + evidence
         if len(g["found"]) == 3:
-            text += "\\n\\n📋 All evidence collected. Who is responsible?"
+            text += "\
+\
+📋 All evidence collected. Who is responsible?"
         else:
-            text += f"\\n\\n📁 Evidence collected: {len(g['found'])}/3"
+            text += f"\
+\
+📁 Evidence collected: {len(g['found'])}/3"
         await q.answer("Evidence added!")
         await q.edit_message_text(text, reply_markup=detective_keyboard(g))
         return
@@ -544,15 +563,23 @@ async def detective_callback(q, g, uid, context):
         c = g["case"]
         g["solved"] = True
         if suspect == c["answer"]:
-            result = f"🏆 CASE SOLVED!\\n\\n{c['suspects'][suspect]} was responsible.\\n{c['explanation']}"
+            result = f"🏆 CASE SOLVED!\
+\
+{c['suspects'][suspect]} was responsible.\
+{c['explanation']}"
         else:
             result = (
-                f"❌ WRONG ACCUSATION\\n\\nYou accused {c['suspects'][suspect]}. "
-                f"The evidence points to {c['suspects'][c['answer']]}.\\n{c['explanation']}"
+                f"❌ WRONG ACCUSATION\
+\
+You accused {c['suspects'][suspect]}. "
+                f"The evidence points to {c['suspects'][c['answer']]}.\
+{c['explanation']}"
             )
         await q.answer("Case closed!")
         await q.edit_message_text(
-            detective_intro(g) + "\\n\\n" + result,
+            detective_intro(g) + "\
+\
+" + result,
             reply_markup=detective_keyboard(g)
         )
         return
@@ -1380,13 +1407,13 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if q.data.startswith("select:"):
         if q.data == "select:single_menu":
-            await q.edit_message_text("🎮 SINGLE PLAYER\\n\\nChoose a game:",reply_markup=category_menu(True))
+            await q.edit_message_text("🎮 SINGLE PLAYER\n\nChoose a game:",reply_markup=category_menu(True))
             return
         if q.data == "select:multi_menu":
-            await q.edit_message_text("👥 MULTIPLAYER\\n\\nChoose a game:",reply_markup=category_menu(False))
+            await q.edit_message_text("👥 MULTIPLAYER\n\nChoose a game:",reply_markup=category_menu(False))
             return
         if q.data == "select:main_menu":
-            await q.edit_message_text("🎮 XO GAME MENU\\n\\nChoose a category:",reply_markup=menu())
+            await q.edit_message_text("🎮 XO GAME MENU\n\nChoose a category:",reply_markup=menu())
             return
         if not g or uid != g["creator"] or g.get("type"):
             await q.answer("This game selection is unavailable.", show_alert=True)
@@ -2112,7 +2139,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if g.get("turn") is None:
                 g["turn"] = g["x"]
             await q.edit_message_text(
-                f"🏆 MATCH STARTED!\\n\\n❌ {g['names'][g['x']]}\\n⭕ {g['names'][g['o']]}\\n\\n"
+                f"🏆 MATCH STARTED!\n\n❌ {g['names'][g['x']]}\n⭕ {g['names'][g['o']]}\n\n"
                 f"{'❌' if g['turn'] == g['x'] else '⭕'} YOUR TURN!",
                 reply_markup=board(g)
             )
@@ -2178,21 +2205,21 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 streaks[winner_id] = streaks.get(winner_id, 0) + 1
                 streaks[loser_id] = 0
                 result = (
-                    f"🏆 {g['names'][winner_id]} WINS!\\n"
-                    f"🔥 Winning streak: {streaks[winner_id]}\\n"
+                    f"🏆 {g['names'][winner_id]} WINS!\n"
+                    f"🔥 Winning streak: {streaks[winner_id]}\n"
                     f"💔 {g['names'][loser_id]} streak: 0"
                 )
 
             games.pop(chat, None)
             await q.edit_message_text(
-                f"🎮 XO MATCH FINISHED\\n\\n{result}\\n\\nStart another match with /ayoo"
+                f"🎮 XO MATCH FINISHED\n\n{result}\n\nStart another match with /ayoo"
             )
             return
 
         g["turn"] = g["o"] if uid == g["x"] else g["x"]
         symbol = "❌" if g["turn"] == g["x"] else "⭕"
         await q.edit_message_text(
-            f"🎮 XO ARENA\\n\\n❌ {g['names'][g['x']]}\\n⭕ {g['names'][g['o']]}\\n\\n{symbol} YOUR TURN!",
+            f"🎮 XO ARENA\n\n❌ {g['names'][g['x']]}\n⭕ {g['names'][g['o']]}\n\n{symbol} YOUR TURN!",
             reply_markup=board(g)
         )
         return
