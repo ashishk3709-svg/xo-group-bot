@@ -21,6 +21,86 @@ streaks = {}
 arena_rooms = {}
 
 
+
+def bsai_place():
+    board=set()
+    for length in (3,2,2):
+        while True:
+            horizontal=random.choice((True,False))
+            r=random.randrange(6)
+            c=random.randrange(6)
+            cells={(r+(i if not horizontal else 0),c+(i if horizontal else 0)) for i in range(length)}
+            if all(0<=x<6 and 0<=y<6 for x,y in cells) and not cells & board:
+                board.update(cells)
+                break
+    return {r*6+c for r,c in board}
+
+def bsai_start(g,difficulty):
+    g.update({
+        "type":"bsai","difficulty":difficulty,
+        "bsai_player":bsai_place(),"bsai_ai":bsai_place(),
+        "bsai_shots":set(),"bsai_hits":set(),
+        "bsai_ai_shots":set(),"bsai_ai_hits":set(),
+        "bsai_targets":[],"bsai_over":False
+    })
+
+def bsai_keyboard(g):
+    rows=[]
+    for r in range(6):
+        row=[]
+        for c in range(6):
+            i=r*6+c
+            label="💥" if i in g["bsai_hits"] else "○" if i in g["bsai_shots"] else "·"
+            row.append(InlineKeyboardButton(label,callback_data=f"bsai:shot:{i}"))
+        rows.append(row)
+    return InlineKeyboardMarkup(rows)
+
+def bsai_ai_turn(g):
+    available=set(range(36))-g["bsai_ai_shots"]
+    if g["difficulty"]=="easy" or not g["bsai_targets"]:
+        shot=random.choice(tuple(available))
+    else:
+        choices=[x for x in g["bsai_targets"] if x in available]
+        shot=choices[0] if choices else random.choice(tuple(available))
+    g["bsai_targets"]=[x for x in g["bsai_targets"] if x!=shot]
+    g["bsai_ai_shots"].add(shot)
+    if shot in g["bsai_player"]:
+        g["bsai_ai_hits"].add(shot)
+        if g["difficulty"]!="easy":
+            r,c=divmod(shot,6)
+            g["bsai_targets"] += [rr*6+cc for rr,cc in ((r-1,c),(r+1,c),(r,c-1),(r,c+1)) if 0<=rr<6 and 0<=cc<6 and rr*6+cc not in g["bsai_ai_shots"]]
+    return shot
+
+
+def penai_start(g,difficulty):
+    g.update({
+        "type":"penai","difficulty":difficulty,
+        "round":0,"score":0,"history":[],"over":False
+    })
+
+def penai_shot(g,direction):
+    directions=("left","center","right")
+    if direction not in directions or g["over"]:
+        return "invalid"
+    chances={"easy":0.20,"medium":0.38,"hard":0.58,"extreme":0.75}
+    keeper=random.choice(directions)
+    saved=(keeper==direction and random.random()<chances[g["difficulty"]])
+    g["round"]+=1
+    if not saved:
+        g["score"]+=1
+    result="🧤 SAVED!" if saved else "⚽ GOAL!"
+    g["history"].append((direction,keeper,result))
+    if g["round"]>=5:
+        g["over"]=True
+    return result
+
+def penai_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("⬅️ LEFT",callback_data="penai:shot:left")],
+        [InlineKeyboardButton("⏺ CENTER",callback_data="penai:shot:center")],
+        [InlineKeyboardButton("➡️ RIGHT",callback_data="penai:shot:right")]
+    ])
+
 def menu():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🎮 SINGLE PLAYER", callback_data="select:single_menu")],
@@ -29,7 +109,7 @@ def menu():
 
 def category_menu(single):
     items = (
-        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🕵️ Detective Mystery","detective"),("🎮 XO ARCADE","arcade")]
+        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🕵️ Detective Mystery","detective"),("🚢 Battleship vs AI","bsai"),("⚽ Penalty vs AI","penai"),("🎮 XO ARCADE","arcade")]
         if single else
         [("❌⭕ Tic-Tac-Toe","ttt"),("✊ Rock Paper Scissors","rps"),
          ("🔢 Number Guessing Battle","num"),("🔥 Truth or Dare","td"),
@@ -698,7 +778,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     needs_manual_answer = (
-        q.data.startswith(("whoami:", "imp:", "td:", "bs:", "rpsmode:", "rpspoints:", "rps:", "mine:", "2048:", "numguess:", "select:"))
+        q.data.startswith(("whoami:", "imp:", "td:", "bs:", "bsai:", "penai:", "rpsmode:", "rpspoints:", "rps:", "mine:", "2048:", "numguess:", "select:"))
         or q.data in ("arena:join", "rpsjoin", "numjoin", "join")
         or q.data.startswith("move:")
         or q.data in ("ludojoin", "ludostart", "ludoroll")
@@ -709,7 +789,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         expected_message = g.get("message")
         if q.data.startswith("whoami:"):
             action = q.data.split(":")[1]
-            expected_message = g.get("whoami_clue_id") if action in ("skip","hint") else g.get("message")
+            expected_message = g.get("whoami_clue_id") if action in ("skip", "hint") else g.get("message")
         elif q.data.startswith("td:"):
             expected_message = g.get("td_panel_id")
         elif q.data.startswith("bs:"):
@@ -721,6 +801,82 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if expected_message and q.message.message_id != expected_message:
             await q.answer("This button belongs to an old game panel.", show_alert=True)
             return
+
+    if q.data.startswith(("bsai:", "penai:")):
+        if not g or g.get("owner") != uid:
+            await q.answer("Start your own game first!", show_alert=True)
+            return
+        parts=q.data.split(":")
+        if parts[0]=="bsai" and len(parts)==2 and parts[1] in ("easy","medium","hard","extreme"):
+            bsai_start(g,parts[1])
+            await q.message.edit_text(
+                f"🚢 BATTLESHIP vs AI | {parts[1].upper()}\nFind all 7 enemy ship cells!",
+                reply_markup=bsai_keyboard(g))
+            await q.answer()
+            return
+        if parts[0]=="penai" and len(parts)==2 and parts[1] in ("easy","medium","hard","extreme"):
+            penai_start(g,parts[1])
+            await q.message.edit_text(
+                f"⚽ PENALTY vs AI | {parts[1].upper()}\n5 kicks. Choose direction!",
+                reply_markup=penai_keyboard())
+            await q.answer()
+            return
+        if parts[0]=="bsai" and len(parts)==3 and parts[1]=="shot":
+            if g.get("type")!="bsai" or g.get("bsai_over"):
+                await q.answer("Game is over!",show_alert=True)
+                return
+            try:
+                shot=int(parts[2])
+            except ValueError:
+                await q.answer("Invalid shot!")
+                return
+            if shot not in range(36) or shot in g["bsai_shots"]:
+                await q.answer("Already fired there!")
+                return
+            g["bsai_shots"].add(shot)
+            hit=shot in g["bsai_ai"]
+            if hit:
+                g["bsai_hits"].add(shot)
+            if len(g["bsai_hits"])>=7:
+                g["bsai_over"]=True
+                result="🏆 YOU WIN! All enemy ships destroyed!"
+            else:
+                ai_shot=bsai_ai_turn(g)
+                if len(g["bsai_ai_hits"])>=7:
+                    g["bsai_over"]=True
+                    result="🤖 AI WINS! Your fleet was destroyed."
+                else:
+                    result=("💥 Direct hit!" if hit else "🌊 Miss!")
+                    result+=f"\nAI fired at row {ai_shot//6+1}, column {ai_shot%6+1}."
+            text=(f"🚢 BATTLESHIP vs AI | {g['difficulty'].upper()}\n"
+                  f"Your hits: {len(g['bsai_hits'])}/7\n"
+                  f"Your fleet hit: {len(g['bsai_ai_hits'])}/7\n\n{result}")
+            await q.message.edit_text(
+                text,reply_markup=None if g["bsai_over"] else bsai_keyboard(g))
+            await q.answer()
+            return
+        if parts[0]=="penai" and len(parts)==3 and parts[1]=="shot":
+            if g.get("type")!="penai" or g.get("over"):
+                await q.answer("Game is over!",show_alert=True)
+                return
+            result=penai_shot(g,parts[2])
+            if result=="invalid":
+                await q.answer("Invalid direction!")
+                return
+            direction,keeper,outcome=g["history"][-1]
+            text=(f"⚽ PENALTY vs AI | {g['difficulty'].upper()}\n"
+                  f"Kick {g['round']}/5\n"
+                  f"You: {direction.upper()} | Keeper: {keeper.upper()}\n"
+                  f"{outcome}\n\nGoals: {g['score']}/5")
+            if g["over"]:
+                text+="\n\n🏁 MATCH FINISHED!"
+                text+="\n"+("🏆 Great scoring!" if g["score"]>=4 else "👏 Match complete!")
+            await q.message.edit_text(
+                text,reply_markup=None if g["over"] else penai_keyboard())
+            await q.answer()
+            return
+        await q.answer("Invalid game action.",show_alert=True)
+        return
 
     if not needs_manual_answer:
         await q.answer()
@@ -1469,6 +1625,12 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             g.update({"type":"detective","owner":uid})
             detective_new_case(g)
             text = detective_intro(g)
+        elif q.data == "select:bsai":
+            g.update({"type":"bsai_setup","owner":uid,"difficulty":None})
+            text="🚢 BATTLESHIP vs AI\\n\\nChoose difficulty:"
+        elif q.data == "select:penai":
+            g.update({"type":"penai_setup","owner":uid,"difficulty":None,"round":0,"score":0,"history":[]})
+            text="⚽ FOOTBALL PENALTY vs AI\\n\\n5 kicks. Choose difficulty:"
         elif q.data == "select:battleship":
             g.update({
                 "type": "battleship", "bs_players": [], "bs_names": {},
@@ -1491,7 +1653,14 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             await q.answer("Unknown game selection.", show_alert=True)
             return
-        if g["type"] == "rps_mode_setup":
+        if g["type"] in ("bsai_setup","penai_setup"):
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🟢 EASY",callback_data=f"{'bsai' if g['type']=='bsai_setup' else 'penai'}:easy")],
+                [InlineKeyboardButton("🟡 MEDIUM",callback_data=f"{'bsai' if g['type']=='bsai_setup' else 'penai'}:medium")],
+                [InlineKeyboardButton("🔴 HARD",callback_data=f"{'bsai' if g['type']=='bsai_setup' else 'penai'}:hard")],
+                [InlineKeyboardButton("💀 EXTREME",callback_data=f"{'bsai' if g['type']=='bsai_setup' else 'penai'}:extreme")]
+            ])
+        elif g["type"] == "rps_mode_setup":
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("👥 2 PLAYERS", callback_data="rpsmode:2")],
                 [InlineKeyboardButton("👥 3 PLAYERS", callback_data="rpsmode:3")]
