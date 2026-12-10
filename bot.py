@@ -437,6 +437,46 @@ async def imp_final_vote(context, chat, g):
         )
 
 
+async def whoami_new_round(context, chat, g):
+    if g["whoami_round"] > 5:
+        scores = g.get("whoami_scores", {})
+        names = g.get("whoami_names", {})
+        ranking = sorted(scores, key=scores.get, reverse=True)
+        board = "\n".join(
+            f"{i+1}. {names.get(uid, 'Player')} — {scores[uid]} points"
+            for i, uid in enumerate(ranking)
+        )
+        g["whoami_started"] = False
+        await context.bot.send_message(chat_id=chat, text="🏁 WHO AM I? — GAME OVER\n\n" + board)
+        return
+
+    bank = g.get("whoami_bank", [])
+    used = g.setdefault("whoami_used", [])
+    entry = next((item for item in bank if item[0] not in used), None)
+    if not entry:
+        g["whoami_round"] = 6
+        await whoami_new_round(context, chat, g)
+        return
+
+    answer, clues, aliases = entry
+    used.append(answer)
+    g["whoami_answer"] = answer
+    g["whoami_aliases"] = [answer.lower(), *[a.lower() for a in aliases]]
+    g["whoami_clues"] = clues[:2]
+    g["whoami_hint_index"] = 0
+    g["whoami_round_done"] = False
+
+    msg = await context.bot.send_message(
+        chat_id=chat,
+        text=f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/5\n\n🔍 {clues[0]}\n\nReply to this message with your answer!",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("💡 INITIAL LETTER HINT", callback_data="whoami:hint")],
+            [InlineKeyboardButton("⏭️ SKIP ROUND", callback_data="whoami:skip")]
+        ])
+    )
+    g["whoami_clue_id"] = msg.message_id
+
+
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     chat = q.message.chat_id
@@ -491,20 +531,18 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if g.get("type")!="whoami" or not g.get("whoami_started") or q.message.message_id != g.get("whoami_clue_id"):
                 await q.answer("No active clue.",show_alert=True)
                 return
-            clues=g["whoami_clues"]
-            idx=g.get("whoami_hint_index",0)+1
-            if idx>=len(clues):
+            idx = g.get("whoami_hint_index", 0)
+            if idx == 0:
+                shown = f"🔤 Initial letter: {g['whoami_answer'][0].upper()}"
+                g["whoami_hint_index"] = 1
+            elif idx == 1 and len(g.get("whoami_clues", [])) > 1:
+                shown = "🔍 " + g["whoami_clues"][1]
+                g["whoami_hint_index"] = 2
+            else:
                 await q.answer("No more hints!")
                 return
-            g["whoami_hint_index"]=idx
-            shown="\\n".join("🔍 "+x for x in clues[:idx+1])
-            rows=[]
-            if idx<len(clues)-1:
-                rows.append([InlineKeyboardButton("💡 NEXT HINT",callback_data="whoami:hint")])
-            rows.append([InlineKeyboardButton("⏭️ SKIP ROUND",callback_data="whoami:skip")])
             await q.answer("Hint revealed!")
-            await q.edit_message_text(f"🕵️ WHO AM I? — QUESTION {g['whoami_round']}/5\\n\\n{shown}",
-                reply_markup=InlineKeyboardMarkup(rows))
+            await q.message.reply_text(shown)
             return
         if action[1]=="cat":
             if uid != g["creator"] or g.get("type")!="whoami_setup":
@@ -659,8 +697,14 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ]))
             return
         if action[1]=="start":
-            if uid!=g["creator"] or g["whoami_started"] or len(players)<2:
-                await q.answer("Creator only. At least 2 players needed.",show_alert=True)
+            if uid != g.get("creator"):
+                await q.answer("Only the game creator can start.", show_alert=True)
+                return
+            if g.get("whoami_started"):
+                await q.answer("The game has already started.", show_alert=True)
+                return
+            if len(set(players)) < 2:
+                await q.answer(f"Need 2 players; currently joined: {len(set(players))}.", show_alert=True)
                 return
             g["whoami_started"]=True
             random.shuffle(g["whoami_bank"])
@@ -1985,6 +2029,29 @@ async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     g = games.get(chat.id)
+
+    if g and g.get("type") == "whoami" and g.get("whoami_started"):
+        if message.reply_to_message and message.reply_to_message.message_id == g.get("whoami_clue_id"):
+            if user.id not in g.get("whoami_players", []) or g.get("whoami_round_done"):
+                return
+            answer = " ".join(message.text.lower().strip().replace("!", "").replace(".", "").split()) if message.text else ""
+            accepted = [" ".join(x.lower().split()) for x in g.get("whoami_aliases", [])]
+            if answer in accepted:
+                g["whoami_round_done"] = True
+                g.setdefault("whoami_scores", {})[user.id] = g["whoami_scores"].get(user.id, 0) + 1
+                await message.reply_text(
+                    f"✅ Correct, {g['whoami_names'].get(user.id, 'Player')}! The answer was {g['whoami_answer']}."
+                )
+                try:
+                    await context.bot.edit_message_reply_markup(
+                        chat_id=chat.id, message_id=g["whoami_clue_id"], reply_markup=None
+                    )
+                except Exception:
+                    pass
+                g["whoami_round"] += 1
+                await whoami_new_round(context, chat.id, g)
+            return
+
     if not g or g.get("type") != "td" or not g.get("td_started"):
         return
 
