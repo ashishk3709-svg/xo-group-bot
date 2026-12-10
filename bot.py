@@ -1817,7 +1817,15 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer("Match is full!", show_alert=True)
             return
         if g.get("o") == uid:
-            await q.answer("You have already joined this match!", show_alert=True)
+            await q.answer("You're already Player 2. Restoring match!")
+            g["names"][uid] = name
+            if g.get("turn") is None:
+                g["turn"] = g["x"]
+            await q.edit_message_text(
+                f"🏆 MATCH STARTED!\\n\\n❌ {g['names'][g['x']]}\\n⭕ {g['names'][g['o']]}\\n\\n"
+                f"{'❌' if g['turn'] == g['x'] else '⭕'} YOUR TURN!",
+                reply_markup=board(g)
+            )
             return
 
         await q.answer()
