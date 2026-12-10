@@ -254,8 +254,8 @@ def detective_poster():
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((28, 28, 932, 512), radius=28, fill=(20, 32, 52), outline=(190, 151, 76), width=5)
     d.text((75, 72), "XO INVESTIGATION UNIT", fill=(220, 184, 112))
-    d.text((75, 145), "CASE FILE 001", fill=(245, 245, 235))
-    d.text((75, 205), "THE MISSING SAPPHIRE", fill=(220, 184, 112))
+    d.text((75, 145), "CASE FILE", fill=(245, 245, 235))
+    d.text((75, 205), "A NEW MYSTERY", fill=(220, 184, 112))
     d.line((75, 260, 885, 260), fill=(190, 151, 76), width=3)
     d.text((75, 300), "THREE SUSPECTS. THREE CLUES.", fill=(235, 240, 248))
     d.text((75, 350), "ONE PERSON IS LYING.", fill=(235, 240, 248))
@@ -269,39 +269,206 @@ def detective_poster():
     return out
 
 
-def detective_keyboard(g):
-    rows = []
-    if not g.get("solved"):
-        clues = [
-            ("🔍 Inspect the display case", 0),
-            ("🧤 Examine the curator's office", 1),
-            ("📖 Check the guard's logbook", 2),
-        ]
-        for label, idx in clues:
-            mark = "✅ " if idx in g.get("found", []) else ""
-            rows.append([InlineKeyboardButton(mark + label, callback_data=f"det:clue:{idx}")])
-        if len(g.get("found", [])) == 3:
-            rows.extend([
-                [InlineKeyboardButton("👤 Accuse Arjun - Butler", callback_data="det:accuse:0")],
-                [InlineKeyboardButton("👤 Accuse Mira - Curator", callback_data="det:accuse:1")],
-                [InlineKeyboardButton("👤 Accuse Dev - Guard", callback_data="det:accuse:2")],
-            ])
-    else:
-        rows.append([InlineKeyboardButton("🔄 Replay Case", callback_data="det:again")])
-    return InlineKeyboardMarkup(rows)
+DETECTIVE_CASES = [{'title': 'THE MISSING SAPPHIRE',
+  'story': 'A priceless sapphire vanished from a locked gallery.',
+  'suspects': ['Mira - Curator', 'Arjun - Butler', 'Dev - Guard'],
+  'clues': ['The display lock is intact; a spare key is missing.',
+            "Blue sealing wax matching the key's seal is on Mira's sleeve.",
+            "The guard's log shows Mira entered after claiming she had left."],
+  'answer': 0,
+  'explanation': 'Mira used the missing key. The wax and false timeline expose her.'},
+ {'title': 'THE VANISHING TROPHY',
+  'story': 'A school championship trophy disappeared from its cabinet.',
+  'suspects': ['Rohan - Captain', 'Nisha - Coach', 'Kabir - Cleaner'],
+  'clues': ['The cabinet was opened with an access card.',
+            "Rohan's card was used during practice.",
+            'A witness saw Rohan near the cabinet.'],
+  'answer': 0,
+  'explanation': "Rohan's access record and the witness account match."},
+ {'title': 'THE MIDNIGHT MANUSCRIPT',
+  'story': 'A rare manuscript vanished from the library archive.',
+  'suspects': ['Neel - Visitor', 'Isha - Librarian', 'Tara - Researcher'],
+  'clues': ['The archive window was locked from inside.',
+            'The visitor log shows Neel returned after closing.',
+            "A torn entry pass bearing Neel's name was found inside."],
+  'answer': 0,
+  'explanation': "Neel's late visit and entry pass identify him."},
+ {'title': 'THE MUSEUM DIAMOND',
+  'story': 'A museum diamond disappeared during a private event.',
+  'suspects': ['Aarav - Host', 'Zoya - Guest', 'Vikram - Technician'],
+  'clues': ['The display alarm was disabled at the maintenance panel.',
+            "The panel log records Vikram's technician code.",
+            "A tool pouch matching Vikram's kit was found nearby."],
+  'answer': 2,
+  'explanation': "Vikram's access code and tool pouch link him to the theft."},
+ {'title': 'THE PAINTING SWITCH',
+  'story': 'An original painting was replaced with a copy.',
+  'suspects': ['Sameer - Dealer', 'Leena - Artist', 'Om - Security Officer'],
+  'clues': ['The frame seal was carefully removed.',
+            'A receipt for special canvas was found.',
+            "Sameer's delivery record matches that canvas."],
+  'answer': 0,
+  'explanation': "Sameer's canvas purchase and delivery record expose the switch."},
+ {'title': 'THE SILENT ALARM',
+  'story': 'A necklace vanished during a gallery blackout.',
+  'suspects': ['Manav - Electrician', 'Riya - Curator', 'Eshan - Guard'],
+  'clues': ["Only one gallery's lights failed.",
+            'The control panel was accessed with a technician code.',
+            "Manav's work order lists that exact gallery."],
+  'answer': 0,
+  'explanation': "Manav's work order and panel access point to him."},
+ {'title': 'THE LOST BLUEPRINT',
+  'story': 'A building blueprint disappeared from an office.',
+  'suspects': ['Yash - Intern', 'Kavya - Architect', 'Ritvik - Manager'],
+  'clues': ['The office door was opened with a staff card.',
+            'A printer log shows a late blueprint copy.',
+            "Yash's account sent the print job."],
+  'answer': 0,
+  'explanation': 'The print record connects Yash to the missing blueprint.'},
+ {'title': 'THE BROKEN COMPASS',
+  'story': 'An antique compass disappeared from a ship exhibit.',
+  'suspects': ['Farah - Guide', 'Rehan - Visitor', 'Adil - Curator'],
+  'clues': ['The exhibit case was opened with its spare key.',
+            'The key register shows Adil borrowed it.',
+            'Adil returned the key later than recorded.'],
+  'answer': 2,
+  'explanation': 'The key register and late return point to Adil.'},
+ {'title': 'THE EMPTY DISPLAY',
+  'story': 'A rare coin vanished from a locked display.',
+  'suspects': ['Pooja - Cashier', 'Meera - Guard', 'Kunal - Appraiser'],
+  'clues': ['The display was opened during an appraisal.',
+            "The appraisal sheet has Kunal's signature.",
+            "The coin was last logged in Kunal's inspection tray."],
+  'answer': 2,
+  'explanation': 'Kunal signed for the appraisal and had the coin in his tray.'},
+ {'title': 'THE MISSING MEDAL',
+  'story': 'A historic medal disappeared before a ceremony.',
+  'suspects': ['Devika - Organiser', 'Sahil - Presenter', 'Aman - Photographer'],
+  'clues': ['The storage room was entered before the event.',
+            'A photograph shows Aman carrying a closed case.',
+            "The case number matches the medal's storage box."],
+  'answer': 2,
+  'explanation': "Aman's photograph and matching case number identify him."},
+ {'title': 'THE CLOCKWORK SECRET',
+  'story': 'A mechanical model stopped working after a part vanished.',
+  'suspects': ['Nikhil - Engineer', 'Sana - Curator', 'Arav - Assistant'],
+  'clues': ['The model was opened with a specialist tool.',
+            "The tool checkout sheet bears Nikhil's signature.",
+            "The missing gear was found in Nikhil's workshop drawer."],
+  'answer': 0,
+  'explanation': 'Nikhil checked out the tool and had the missing gear.'},
+ {'title': 'THE SECRET LETTER',
+  'story': 'An important letter disappeared from a hotel suite.',
+  'suspects': ['Anaya - Guest', 'Tia - Housekeeper', 'Karan - Receptionist'],
+  'clues': ['The suite keycard log shows a staff entry.',
+            'The reception desk issued a duplicate card.',
+            'Karan signed the duplicate-card register.'],
+  'answer': 2,
+  'explanation': 'Karan signed out the duplicate card used to enter.'},
+ {'title': 'THE GOLDEN STATUE',
+  'story': 'A small golden statue vanished from a private collection.',
+  'suspects': ['Ibrahim - Collector', 'Jay - Driver', 'Nora - Assistant'],
+  'clues': ['The packing room was used that afternoon.',
+            "A transport label was printed under Nora's login.",
+            "The label destination matches Nora's storage unit."],
+  'answer': 2,
+  'explanation': "Nora's login printed the label for her own storage unit."},
+ {'title': 'THE LIBRARY CODE',
+  'story': 'A coded notebook disappeared from a reading room.',
+  'suspects': ['Aditi - Student', 'Raghav - Professor', 'Simran - Librarian'],
+  'clues': ['The reading room sign-in sheet has three entries.',
+            "The notebook was requested under Raghav's account.",
+            'A draft message on that account mentions the notebook.'],
+  'answer': 1,
+  'explanation': 'The request and draft message connect Raghav to the notebook.'},
+ {'title': 'THE SILVER FLUTE',
+  'story': 'A rare silver flute vanished after a concert.',
+  'suspects': ['Maya - Musician', 'Neil - Sound Engineer', 'Rohan - Stage Manager'],
+  'clues': ['The instrument case was moved backstage.',
+            "The backstage access log records Neil's pass.",
+            'A sound-check note shows Neil knew the case location.'],
+  'answer': 1,
+  'explanation': 'Neil had backstage access and knew exactly where the case was.'},
+ {'title': 'THE FROZEN FOOTPRINTS',
+  'story': 'A snow-globe vanished from a winter exhibit.',
+  'suspects': ['Tenzin - Guide', 'Ira - Researcher', 'Veer - Technician'],
+  'clues': ['The room temperature sensor shows a brief change.',
+            'The display heater was adjusted manually.',
+            "Veer's maintenance note records that adjustment."],
+  'answer': 2,
+  'explanation': 'Veer made the unusual heater adjustment recorded by the sensor.'},
+ {'title': 'THE HIDDEN RECIPE',
+  'story': 'A family recipe book disappeared from a restaurant.',
+  'suspects': ['Chef Alia', 'Chef Dev', 'Manager Noor'],
+  'clues': ['The kitchen cabinet was opened with a staff key.',
+            'The key log shows Dev borrowed it.',
+            "A copied page was found in Dev's work folder."],
+  'answer': 1,
+  'explanation': 'Dev borrowed the key and kept a copied page.'},
+ {'title': 'THE VANISHED MAP',
+  'story': "An explorer's map disappeared from a research centre.",
+  'suspects': ['Dr Sen - Researcher', 'Lara - Archivist', 'Mihir - Technician'],
+  'clues': ['The map drawer was opened during cataloguing.',
+            "The cataloguing record was edited using Lara's login.",
+            "A draft inventory lists the map in Lara's personal batch."],
+  'answer': 1,
+  'explanation': "Lara's login altered the record and listed the map in her batch."},
+ {'title': 'THE CRYSTAL PENDANT',
+  'story': 'A crystal pendant disappeared during a family gathering.',
+  'suspects': ['Ravi - Uncle', 'Tara - Cousin', 'Nina - Aunt'],
+  'clues': ['The display box was moved to the study.',
+            'Tara asked specifically about its lock.',
+            "The spare key was found in Tara's craft bag."],
+  'answer': 1,
+  'explanation': "Tara's interest in the lock and the spare key point to her."},
+ {'title': 'THE FINAL PUZZLE',
+  'story': 'A puzzle box containing a rare token was opened and emptied.',
+  'suspects': ['Eli - Designer', 'Mira - Solver', 'Ayaan - Host'],
+  'clues': ['The puzzle was solved using a sequence written nearby.',
+            "The sequence appears in Mira's notebook.",
+            'The notebook page is dated before the event.'],
+  'answer': 1,
+  'explanation': 'Mira had the exact solution written down before the event.'}]
+
+def detective_new_case(g):
+    previous = g.get("last_case")
+    choices = [c for c in DETECTIVE_CASES if c["title"] != previous]
+    case = random.choice(choices or DETECTIVE_CASES)
+    g.update({
+        "case": case,
+        "last_case": case["title"],
+        "found": [],
+        "solved": False,
+        "ended": False
+    })
 
 
-def detective_intro():
+def detective_intro(g):
+    c = g["case"]
+    suspects = "\\n".join(f"• {name}" for name in c["suspects"])
     return (
-        "🕵️ THE MISSING SAPPHIRE\n\n"
-        "A priceless sapphire has vanished from a locked gallery. "
-        "There are no signs of forced entry.\n\n"
-        "SUSPECTS\n"
-        "• Arjun - the butler\n"
-        "• Mira - the gallery curator\n"
-        "• Dev - the night guard\n\n"
-        "Investigate all three evidence locations. Then decide who took it."
+        f"🕵️ {c['title']}\\n\\n{c['story']}\\n\\n"
+        f"SUSPECTS\\n{suspects}\\n\\n"
+        "Inspect all three evidence locations, then make your accusation."
     )
+
+
+def detective_keyboard(g):
+    if g.get("ended"):
+        return None
+    rows = []
+    if g.get("solved"):
+        rows.append([InlineKeyboardButton("🆕 NEW CASE", callback_data="det:again")])
+        rows.append([InlineKeyboardButton("⛔ END GAME", callback_data="det:end")])
+    else:
+        for i, clue in enumerate(g["case"]["clues"]):
+            mark = "✅ " if i in g.get("found", []) else "🔍 "
+            rows.append([InlineKeyboardButton(mark + f"Evidence {i+1}", callback_data=f"det:clue:{i}")])
+        if len(g.get("found", [])) == 3:
+            for i, suspect in enumerate(g["case"]["suspects"]):
+                rows.append([InlineKeyboardButton("👤 Accuse " + suspect, callback_data=f"det:accuse:{i}")])
+        rows.append([InlineKeyboardButton("⛔ END GAME", callback_data="det:end")])
+    return InlineKeyboardMarkup(rows)
 
 
 async def detective_callback(q, g, uid, context):
@@ -313,42 +480,56 @@ async def detective_callback(q, g, uid, context):
         return
 
     data = q.data.split(":")
-    if data[1] == "again":
-        g.update({"found": [], "solved": False})
-        await q.answer("New investigation started!")
-        await q.edit_message_text(detective_intro(), reply_markup=detective_keyboard(g))
+    action = data[1] if len(data) > 1 else ""
+
+    if action == "end":
+        g["ended"] = True
+        await q.answer("Investigation ended.")
+        await q.edit_message_text("🕵️ DETECTIVE GAME OVER\\n\\nThanks for investigating!")
+        return
+
+    if g.get("ended"):
+        await q.answer("This game has ended.", show_alert=True)
+        return
+
+    if action == "again":
+        if not g.get("solved"):
+            await q.answer("Solve the current case first!", show_alert=True)
+            return
+        detective_new_case(g)
+        await q.answer("A new mystery awaits!")
+        await q.edit_message_text(detective_intro(g), reply_markup=detective_keyboard(g))
         return
 
     if g.get("solved"):
         await q.answer("This case is already closed.", show_alert=True)
         return
 
-    if data[1] == "clue":
+    if action == "clue":
         try:
             idx = int(data[2])
         except (ValueError, IndexError):
             await q.answer("Invalid clue.", show_alert=True)
             return
-        clues = [
-            "🔍 EVIDENCE 1 - THE DISPLAY CASE\nThe lock is intact. A spare gallery key was missing from the curator's office. Someone with access used a key, not force.",
-            "🧤 EVIDENCE 2 - THE CURATOR'S OFFICE\nBlue sealing-wax flakes are on Mira's sleeve. The spare key was sealed with the same unusual blue wax before it disappeared.",
-            "📖 EVIDENCE 3 - THE GUARD'S LOGBOOK\nDev recorded Mira entering the gallery at 9:10 PM. Mira claimed she had left at 8:30 PM. Arjun was serving guests during that visit.",
-        ]
-        if not 0 <= idx < len(clues):
+        if not 0 <= idx < 3:
             await q.answer("Unknown clue.", show_alert=True)
             return
         if idx not in g["found"]:
             g["found"].append(idx)
-        await q.answer("Evidence added to your notebook!")
-        text = detective_intro() + "\n\n" + "\n\n".join(clues[i] for i in g["found"])
+        evidence = "\\n\\n".join(
+            f"📌 EVIDENCE {i+1}\\n{g['case']['clues'][i]}"
+            for i in g["found"]
+        )
+        text = detective_intro(g) + "\\n\\n" + evidence
         if len(g["found"]) == 3:
-            text += "\n\n📋 All evidence collected. Who is guilty?"
+            text += "\\n\\n📋 All evidence collected. Who is responsible?"
         else:
-            text += f"\n\n📁 Evidence collected: {len(g['found'])}/3"
+            text += f"\\n\\n📁 Evidence collected: {len(g['found'])}/3"
+        await q.answer("Evidence added!")
         await q.edit_message_text(text, reply_markup=detective_keyboard(g))
         return
 
-    if data[1] == "accuse":
+    if action == "accuse":
         if len(g.get("found", [])) != 3:
             await q.answer("Collect all three clues first!", show_alert=True)
             return
@@ -360,29 +541,24 @@ async def detective_callback(q, g, uid, context):
         if suspect not in (0, 1, 2):
             await q.answer("Invalid suspect.", show_alert=True)
             return
+        c = g["case"]
         g["solved"] = True
-        if suspect == 1:
-            result = (
-                "🏆 CASE SOLVED!\n\n"
-                "Mira, the curator, took the sapphire.\n"
-                "The missing key, matching blue wax and her false timeline "
-                "all point to her. The evidence fits one explanation."
-            )
+        if suspect == c["answer"]:
+            result = f"🏆 CASE SOLVED!\\n\\n{c['suspects'][suspect]} was responsible.\\n{c['explanation']}"
         else:
-            names = ("Arjun", "Mira", "Dev")
             result = (
-                "❌ WRONG ACCUSATION\n\n"
-                f"You accused {names[suspect]}, but the evidence points to Mira, the curator.\n"
-                "The missing key, blue wax and false timeline expose her."
+                f"❌ WRONG ACCUSATION\\n\\nYou accused {c['suspects'][suspect]}. "
+                f"The evidence points to {c['suspects'][c['answer']]}.\\n{c['explanation']}"
             )
         await q.answer("Case closed!")
         await q.edit_message_text(
-            detective_intro() + "\n\n" + result,
+            detective_intro(g) + "\\n\\n" + result,
             reply_markup=detective_keyboard(g)
         )
         return
 
     await q.answer("Unknown action.", show_alert=True)
+
 
 async def imp_hint_round(context, chat, g):
     g["imp_phase"] = "skip"
@@ -1263,8 +1439,9 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                       "revealed":set(),"flags":set(),"mode":"open","over":False})
             text="💣 MINESWEEPER\n\nReveal safe tiles. Numbers show nearby mines. Switch to FLAG to mark suspected mines!"
         elif q.data == "select:detective":
-            g.update({"type":"detective","owner":uid,"found":[],"solved":False})
-            text = detective_intro()
+            g.update({"type":"detective","owner":uid})
+            detective_new_case(g)
+            text = detective_intro(g)
         elif q.data == "select:battleship":
             g.update({
                 "type": "battleship", "bs_players": [], "bs_names": {},
@@ -1356,7 +1533,7 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await q.answer()
         await q.edit_message_text(text, reply_markup=keyboard)
         if g.get("type") == "detective":
-            await q.message.reply_photo(photo=detective_poster(), caption="🕵️ CASE FILE 001 - THE MISSING SAPPHIRE")
+            await q.message.reply_photo(photo=detective_poster(), caption="🕵️ NEW DETECTIVE CASE")
         return
 
     if q.data.startswith("rpsmode:"):
