@@ -75,24 +75,41 @@ def bsai_ai_turn(g):
 def penai_start(g,difficulty):
     g.update({
         "type":"penai","difficulty":difficulty,
-        "round":0,"score":0,"history":[],"over":False
+        "round":0,"score":0,"ai_score":0,
+        "phase":"player_shoot","history":[],"over":False
     })
 
 def penai_shot(g,direction):
     directions=("left","center","right")
     if direction not in directions or g["over"]:
         return "invalid"
-    chances={"easy":0.20,"medium":0.38,"hard":0.58,"extreme":0.75}
-    keeper=random.choice(directions)
-    saved=(keeper==direction and random.random()<chances[g["difficulty"]])
-    g["round"]+=1
-    if not saved:
-        g["score"]+=1
-    result="🧤 SAVED!" if saved else "⚽ GOAL!"
-    g["history"].append((direction,keeper,result))
-    if g["round"]>=5:
-        g["over"]=True
-    return result
+
+    if g["phase"]=="player_shoot":
+        keeper=random.choice(directions)
+        saved=(keeper==direction)
+        if not saved:
+            g["score"]+=1
+        g["last"]={
+            "phase":"player","shot":direction,"dive":keeper,
+            "result":"🧤 SAVED!" if saved else "⚽ GOAL!"
+        }
+        g["phase"]="ai_shoot"
+    else:
+        shot=random.choice(directions)
+        saved=(shot==direction)
+        if not saved:
+            g["ai_score"]+=1
+        g["last"]={
+            "phase":"ai","shot":shot,"dive":direction,
+            "result":"🧤 YOU SAVED IT!" if saved else "🤖 AI SCORES!"
+        }
+        g["history"].append(g["last"].copy())
+        g["round"]+=1
+        g["phase"]="player_shoot"
+        if g["round"]>=5 and g["score"]!=g["ai_score"]:
+            g["over"]=True
+
+    return g["last"]["result"]
 
 def penai_keyboard():
     return InlineKeyboardMarkup([
@@ -842,15 +859,17 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 result="🏆 YOU WIN! All enemy ships destroyed!"
             else:
                 ai_shot=bsai_ai_turn(g)
+                ai_hit=ai_shot in g["bsai_player"]
                 if len(g["bsai_ai_hits"])>=7:
                     g["bsai_over"]=True
                     result="🤖 AI WINS! Your fleet was destroyed."
                 else:
-                    result=("💥 Direct hit!" if hit else "🌊 Miss!")
-                    result+=f"\nAI fired at row {ai_shot//6+1}, column {ai_shot%6+1}."
+                    result=(f"🎯 Your attack: {'💥 HIT' if hit else '🌊 MISS'}"
+                            f"\n🤖 AI attacked row {ai_shot//6+1}, column {ai_shot%6+1}: "
+                            f"{'💥 HIT' if ai_hit else '🌊 MISS'}")
             text=(f"🚢 BATTLESHIP vs AI | {g['difficulty'].upper()}\n"
                   f"Your hits: {len(g['bsai_hits'])}/7\n"
-                  f"Your fleet hit: {len(g['bsai_ai_hits'])}/7\n\n{result}")
+                  f"AI hits: {len(g['bsai_ai_hits'])}/7\n\n{result}")
             await q.message.edit_text(
                 text,reply_markup=None if g["bsai_over"] else bsai_keyboard(g))
             await q.answer()
@@ -863,14 +882,22 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if result=="invalid":
                 await q.answer("Invalid direction!")
                 return
-            direction,keeper,outcome=g["history"][-1]
+            last=g["last"]
+            if last["phase"]=="player":
+                action=(f"You shot: {last['shot'].upper()} | AI dived: {last['dive'].upper()}\n"
+                        f"{last['result']}\n\n🤖 AI's turn to shoot — choose where to DIVE!")
+            else:
+                action=(f"AI shot: {last['shot'].upper()} | You dived: {last['dive'].upper()}\n"
+                        f"{last['result']}\n\nYour turn to SHOOT!")
             text=(f"⚽ PENALTY vs AI | {g['difficulty'].upper()}\n"
-                  f"Kick {g['round']}/5\n"
-                  f"You: {direction.upper()} | Keeper: {keeper.upper()}\n"
-                  f"{outcome}\n\nGoals: {g['score']}/5")
+                  f"Completed rounds: {g['round']}/5\n"
+                  f"🏆 You: {g['score']} goals\n"
+                  f"🤖 AI: {g['ai_score']} goals\n\n{action}")
             if g["over"]:
                 text+="\n\n🏁 MATCH FINISHED!"
-                text+="\n"+("🏆 Great scoring!" if g["score"]>=4 else "👏 Match complete!")
+                text+="\n"+("🏆 YOU WIN!" if g["score"]>g["ai_score"] else "🤖 AI WINS!")
+            elif g["round"]>=5 and g["score"]==g["ai_score"]:
+                text+="\n\n⚡ SUDDEN DEATH!"
             await q.message.edit_text(
                 text,reply_markup=None if g["over"] else penai_keyboard())
             await q.answer()
