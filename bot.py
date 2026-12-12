@@ -7,6 +7,7 @@ from telegram import InputMediaPhoto, WebAppInfo
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup
 from telegram.error import BadRequest
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
+from evolution import evolution_callback
 
 
 def td_pools():
@@ -126,7 +127,7 @@ def menu():
 
 def category_menu(single):
     items = (
-        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🕵️ Detective Mystery","detective"),("🚢 Battleship vs AI","bsai"),("⚽ Penalty vs AI","penai"),("🎮 XO ARCADE","arcade")]
+        [("💣 Minesweeper","mine"),("🔢 2048 Puzzle","2048"),("🕵️ Detective Mystery","detective"),("🚢 Battleship vs AI","bsai"),("⚽ Penalty vs AI","penai"),("🧬 Evolution: AI Survival","evolution"),("🎮 XO ARCADE","arcade")]
         if single else
         [("❌⭕ Tic-Tac-Toe","ttt"),("✊ Rock Paper Scissors","rps"),
          ("🔢 Number Guessing Battle","num"),("🔥 Truth or Dare","td"),
@@ -2795,6 +2796,7 @@ def main():
     app.add_handler(CommandHandler("end", end_game))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, td_reply))
     app.add_handler(CallbackQueryHandler(open_arcade, pattern="^select:arcade$"))
+    app.add_handler(CallbackQueryHandler(evolution_callback, pattern=r"^(select:evolution$|evo:)"))
     app.add_handler(CallbackQueryHandler(buttons))
     app.add_error_handler(telegram_error_handler)
     print("XO GROUP BOT IS RUNNING!")
