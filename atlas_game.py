@@ -129,7 +129,7 @@ def accept_place(g, place, typed_name):
     g.setdefault("atlas_used_names", set()).add(normalize(typed_name))
     name = place["name"]
     last_letter = next(
-        (c for c in reversed(name.casefold()) if c.isalpha()), None
+        (c for c in reversed(typed_name.casefold()) if c.isalpha()), None
     )
     g["atlas_letter"] = last_letter
     advance_turn(g)

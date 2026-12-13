@@ -182,20 +182,5 @@ async def atlas_message(update, context, games):
         await atlas_schedule_turn(context, chat.id, games)
         return True
 
-    penalty = lose_life(g, user.id, "invalid")
-    if penalty["status"] == "game_over":
-        winner = penalty.get("winner")
-        await message.reply_text(
-            "🏆 ATLAS WORLD OVER!\n" +
-            (f"Winner: {g['atlas_names'].get(winner, 'Player')}"
-             if winner else "No winner.")
-        )
-        return True
-
-    g["atlas_turn_token"] = g.get("atlas_turn_token", 0) + 1
-    await message.reply_text(
-        f"❌ Invalid place. You lost a life. "
-        f"Lives remaining: {penalty.get('lives', 0)}."
-    )
-    await atlas_schedule_turn(context, chat.id, games)
+    # Ignore invalid and unrelated messages; only the timer deducts lives.
     return True

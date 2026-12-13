@@ -41,6 +41,43 @@ def lookup(value, required_letter=None, used_ids=None, limit=5):
             result.append(dict(r))
         return result
 
+
+    # Indian states and Union Territories from GeoNames admin_regions.
+    regions = con.execute("""
+        SELECT code, name, ascii_name
+        FROM admin_regions
+        WHERE code LIKE 'IN.%' AND level=1
+    """).fetchall()
+
+    region_matches = [
+        r for r in regions
+        if normalize(r["name"]) == key
+        or normalize(r["ascii_name"] or "") == key
+    ]
+    if region_matches:
+        initial = next((c for c in value.casefold() if c.isalpha()), "")
+        if required_letter and initial != required_letter.casefold():
+            con.close()
+            return {"status": "wrong_letter", "matches": []}
+
+        matches = []
+        for r in region_matches:
+            place_id = "admin:" + r["code"]
+            if place_id not in used_ids:
+                matches.append({
+                    "id": place_id,
+                    "name": r["name"],
+                    "country_code": "IN",
+                    "country_name": "India",
+                    "admin1": r["name"],
+                    "admin2": None,
+                    "place_type": "A/ADM1",
+                })
+        con.close()
+        if matches:
+            return {"status": "exact", "matches": matches[:limit]}
+        return {"status": "used", "matches": []}
+
     # Country aliases must resolve to canonical COUNTRY entities.
     rows = con.execute("""
         SELECT DISTINCT p.id, p.name, p.country_code, p.country_name,
@@ -59,7 +96,7 @@ def lookup(value, required_letter=None, used_ids=None, limit=5):
             con.close()
             return {"status": "wrong_letter", "matches": []}
 
-        matches = valid(rows)
+        matches = [dict(r) for r in rows if r['id'] not in used_ids]
         con.close()
         if matches:
             return {
