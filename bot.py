@@ -8,6 +8,8 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, Keyboar
 from telegram.error import BadRequest
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
 from evolution import evolution_callback
+from atlas_game import new_game as atlas_new_game, join_game as atlas_join_game, start_game as atlas_start_game, submit_place as atlas_submit_place, choose_place as atlas_choose_place, lose_life as atlas_lose_life, current_player as atlas_current_player
+from atlas_runtime import atlas_callback, atlas_message, atlas_schedule_turn
 
 
 def td_pools():
@@ -132,7 +134,7 @@ def category_menu(single):
         [("❌⭕ Tic-Tac-Toe","ttt"),("✊ Rock Paper Scissors","rps"),
          ("🔢 Number Guessing Battle","num"),("🔥 Truth or Dare","td"),
          ("🕵️ Impostor","impostor"),("🕵️ WHO AM I?","whoami"),
-         ("🚢 Battleship","battleship")]
+         ("🚢 Battleship","battleship"),("🌍 Atlas World","atlas")]
     )
     rows=[[InlineKeyboardButton(label,callback_data=f"select:{key}")] for label,key in items]
     rows.append([InlineKeyboardButton("⬅️ BACK",callback_data="select:main_menu")])
@@ -780,6 +782,9 @@ async def whoami_new_round(context, chat, g):
 
 async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
+    if q.data.startswith("atlas:"):
+        await atlas_callback(q, games, context)
+        return
     chat = q.message.chat_id
     uid = q.from_user.id
     if q.data.startswith(("bs:place:", "bs:rotate:")):
@@ -1659,6 +1664,16 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif q.data == "select:penai":
             g.update({"type":"penai_setup","owner":uid,"difficulty":None,"round":0,"score":0,"history":[]})
             text="⚽ FOOTBALL PENALTY vs AI\\n\\n5 kicks. Choose difficulty:"
+        elif q.data == "select:atlas":
+            g.update(atlas_new_game(uid, name))
+            g["atlas_panel_id"] = q.message.message_id
+            text = (
+                "🌍 ATLAS WORLD\\n\\n"
+                "👥 2–10 players\\n"
+                "❤️ 2 lives each\\n"
+                "⏱️ 20 seconds per turn\\n\\n"
+                "Join the lobby. The host starts the match!"
+            )
         elif q.data == "select:battleship":
             g.update({
                 "type": "battleship", "bs_players": [], "bs_names": {},
@@ -1737,6 +1752,11 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 [[InlineKeyboardButton("🚩 FLAG MODE" if g["mode"]=="flag" else "👆 REVEAL MODE", callback_data="mine:mode"),
                   InlineKeyboardButton("🔄 RESTART", callback_data="mine:restart")]]
             )
+        elif g["type"] == "atlas":
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🙋 JOIN ATLAS", callback_data=f"atlas:join:{g['id']}")],
+                [InlineKeyboardButton("▶️ START ATLAS", callback_data=f"atlas:start:{g['id']}")]
+            ])
         elif g["type"] == "battleship":
             keyboard = InlineKeyboardMarkup([
                 [InlineKeyboardButton("🙋 JOIN BATTLESHIP", callback_data=f"bs:join:{g['id']}")],
@@ -2426,7 +2446,11 @@ async def td_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat = update.effective_chat
     user = update.effective_user
 
-    if not message or not message.reply_to_message or not chat or not user:
+    if not message or not chat or not user:
+        return
+    if await atlas_message(update, context, games):
+        return
+    if not message.reply_to_message:
         return
 
     g = games.get(chat.id)
@@ -2505,7 +2529,7 @@ async def end_game(update: Update, context: ContextTypes.DEFAULT_TYPE):
         g.get("creator"), g.get("x"), g.get("o"),
         g.get("p1"), g.get("p2"), g.get("owner")
     }
-    for key in ("players", "td_players", "whoami_players", "imp_players", "bs_players"):
+    for key in ("players", "td_players", "whoami_players", "imp_players", "bs_players", "atlas_players"):
         allowed_ids.update(g.get(key, []))
     allowed = user.id in allowed_ids
 
