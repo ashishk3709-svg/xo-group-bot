@@ -1660,18 +1660,18 @@ async def buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text = detective_intro(g)
         elif q.data == "select:bsai":
             g.update({"type":"bsai_setup","owner":uid,"difficulty":None})
-            text="🚢 BATTLESHIP vs AI\\n\\nChoose difficulty:"
+            text="🚢 BATTLESHIP vs AI\n\nChoose difficulty:"
         elif q.data == "select:penai":
             g.update({"type":"penai_setup","owner":uid,"difficulty":None,"round":0,"score":0,"history":[]})
-            text="⚽ FOOTBALL PENALTY vs AI\\n\\n5 kicks. Choose difficulty:"
+            text="⚽ FOOTBALL PENALTY vs AI\n\n5 kicks. Choose difficulty:"
         elif q.data == "select:atlas":
             g.update(atlas_new_game(uid, name))
             g["atlas_panel_id"] = q.message.message_id
             text = (
-                "🌍 ATLAS WORLD\\n\\n"
-                "👥 2–10 players\\n"
-                "❤️ 2 lives each\\n"
-                "⏱️ 20 seconds per turn\\n\\n"
+                "🌍 ATLAS WORLD\n\n"
+                "👥 2–10 players\n"
+                "❤️ 2 lives each\n"
+                "⏱️ 35 seconds per turn\n\n"
                 "Join the lobby. The host starts the match!"
             )
         elif q.data == "select:battleship":

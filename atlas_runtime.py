@@ -2,7 +2,7 @@ import asyncio
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from atlas_game import (
     join_game, start_game, submit_place, choose_place,
-    lose_life, current_player
+    lose_life, current_player, TURN_SECONDS, WARNING_SECONDS
 )
 
 
@@ -20,15 +20,22 @@ async def atlas_schedule_turn(context, chat_id, games):
     letter = g.get("atlas_letter")
     prompt = (
         f"🌍 ATLAS TURN\n{g['atlas_names'][player_id]}\n"
-        f"Starting letter: {letter.upper()}\n⏱️ 20 seconds"
+        f"Starting letter: {letter.upper()}\n⏱️ 35 seconds"
         if letter else
         f"🌍 ATLAS TURN\n{g['atlas_names'][player_id]}\n"
-        "Name any eligible place.\n⏱️ 20 seconds"
+        "Name any eligible place.\n⏱️ 35 seconds"
     )
     await context.bot.send_message(chat_id, prompt)
 
     async def timeout():
-        await asyncio.sleep(20)
+        await asyncio.sleep(TURN_SECONDS - WARNING_SECONDS)
+        current = games.get(chat_id)
+        if (not current or current.get('id') != game_id
+                or current.get('atlas_turn_token') != token
+                or current.get('atlas_over')):
+            return
+        await context.bot.send_message(chat_id, '⏳ 15 seconds remaining!')
+        await asyncio.sleep(WARNING_SECONDS)
         current = games.get(chat_id)
         if (
             not current or current.get("id") != game_id

@@ -1,9 +1,12 @@
+import random
 from atlas_match import lookup
+from atlas_db import normalize
 
 MAX_PLAYERS = 10
 MIN_PLAYERS = 2
 STARTING_LIVES = 2
-TURN_SECONDS = 20
+TURN_SECONDS = 35
+WARNING_SECONDS = 15
 
 
 def new_game(host_id, host_name):
@@ -14,6 +17,7 @@ def new_game(host_id, host_name):
         "atlas_names": {host_id: host_name},
         "atlas_lives": {host_id: STARTING_LIVES},
         "atlas_used": set(),
+        "atlas_used_names": set(),
         "atlas_started": False,
         "atlas_turn": 0,
         "atlas_letter": None,
@@ -62,35 +66,46 @@ def submit_place(g, uid, value):
         return {"status": "inactive"}
     if uid != current_player(g):
         return {"status": "not_your_turn"}
-    if g.get("atlas_pending"):
-        return {"status": "pending_choice"}
+
+    typed_key = normalize(value)
+    used_names = g.setdefault("atlas_used_names", set())
+    if not typed_key or typed_key in used_names:
+        return {"status": "used", "matches": []}
+
+    continents = {
+        "africa": "AF", "asia": "AS", "europe": "EU",
+        "north america": "NA", "south america": "SA",
+        "antarctica": "AN", "oceania": "OC",
+    }
+    if typed_key in continents:
+        name = " ".join(word.capitalize() for word in typed_key.split())
+        place = {
+            "id": "continent:" + continents[typed_key],
+            "name": name,
+            "place_type": "CONTINENT",
+        }
+        first = name[0].casefold()
+        if g["atlas_letter"] and first != g["atlas_letter"]:
+            return {"status": "wrong_letter", "matches": []}
+        if place["id"] in g["atlas_used"]:
+            return {"status": "used", "matches": []}
+        return accept_place(g, place, value)
 
     result = lookup(
         value,
         required_letter=g["atlas_letter"],
         used_ids=g["atlas_used"],
-        limit=5,
+        limit=100,
     )
     matches = result.get("matches", [])
+    accepted_statuses = (
+        "exact", "alias", "priority_alias", "country", "ambiguous"
+    )
 
-    if result["status"] in ("exact", "alias", "priority_alias", "country") and len(matches) == 1:
-        return accept_place(g, matches[0], value)
-
-    if result["status"] == "ambiguous" or (
-        result["status"] in ("exact", "alias", "priority_alias", "country")
-        and len(matches) > 1
-    ):
-        if not matches:
-            return {"status": "not_found", "matches": []}
-        g["atlas_pending"] = {
-            "uid": uid,
-            "value": value,
-            "matches": matches,
-        }
-        return {"status": "ambiguous", "matches": matches}
+    if result["status"] in accepted_statuses and matches:
+        return accept_place(g, random.choice(matches), value)
 
     return {"status": result["status"], "matches": matches}
-
 
 def choose_place(g, uid, index):
     pending = g.get("atlas_pending")
@@ -111,6 +126,7 @@ def accept_place(g, place, typed_name):
         return {"status": "invalid_place"}
 
     g["atlas_used"].add(place_id)
+    g.setdefault("atlas_used_names", set()).add(normalize(typed_name))
     name = place["name"]
     last_letter = next(
         (c for c in reversed(name.casefold()) if c.isalpha()), None
